@@ -95,8 +95,7 @@ Edit `config.json` and replace the example with your own:
     {
       "keywords": ["link"],
       "message": "here you go! ♡\n\nhttps://example.com",
-      "post": "https://www.instagram.com/p/ABC123/",
-      "public_replies": ["sent! ♡", "dm! ♡"]
+      "post": "https://www.instagram.com/p/ABC123/"
     }
   ],
   "recent_posts": 10,
@@ -109,7 +108,8 @@ Edit `config.json` and replace the example with your own:
 - **`post`** limits a rule to one post. Use the full link with `/p/` or `/reel/` in it,
   not a `/share/` link. Leave it out to cover all your recent posts.
 - **Several posts** can use the same keyword. Add one rule per post.
-- **`public_replies`** is optional. One is picked at random after the DM is sent.
+- **Public replies** like "sent! ♡" are the same for every post. Change the list called
+  `PUBLIC_REPLIES` at the top of `autodm.py`, or empty it to turn them off.
 - Keywords ignore capitals and only match whole words: "LINK pls" works, "linked" doesn't.
 
 ## Part 4: Test it
@@ -237,7 +237,7 @@ everyone out.
 | `Access token is invalid or expired` | Copy the whole token again. The app secret and app ID won't work |
 | Names show as "someone" | Same fixes as #10. Don't use `run` until names appear, or people may get two DMs |
 | Your comment isn't in `preview` | Check that it isn't hidden on the post. It must be newer than `setup` |
-| "already got a DM on this post" | Each person gets one DM per post. Test with another account |
+| "this person already got the DM" | Test with another account. Each person only gets it once |
 | **Publish** is greyed out or the privacy link is invalid | The privacy page must be public. Open it in a private window to check |
 | "Users that haven't registered their developer accounts" | Close it. You don't need to add anyone under App roles |
 | `Found 2 matching comments` when using `send` | Use more of the comment's text, including emoji |
@@ -245,6 +245,8 @@ everyone out.
 ## Good to know
 
 - Meta allows one DM per comment, within 7 days of it.
+- Each person gets one DM per post, however many times they comment, and never gets the
+  same message twice. Repeat comments are skipped without using up your rate limit.
 - People who don't follow you get the DM in their **Message Requests**.
 - Only comments made after `setup` are answered. Use `send` for older ones.
 - If autodm was off, it catches up on comments from the last 7 days.

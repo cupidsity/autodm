@@ -17,14 +17,11 @@ function cleanRules(input) {
     const keywords = cleanList(raw?.keywords);
     const message = String(raw?.message || "").trim();
     const link = String(raw?.post || "").trim();
-    const replies = cleanList(raw?.public_replies);
 
     if (!keywords.length) throw new RuleError(`${label} needs at least one keyword.`);
     if (!message) throw new RuleError(`${label} needs a DM message.`);
     if (Buffer.byteLength(message) > 1000)
       throw new RuleError(`${label}'s DM is too long. Instagram allows about 1,000 characters.`);
-    if (replies.some((reply) => reply.length > 300))
-      throw new RuleError(`${label} has a public reply over 300 characters.`);
 
     const rule = { keywords, message };
     let code = "every post";
@@ -43,7 +40,6 @@ function cleanRules(input) {
       if (taken.has(key)) throw new RuleError(`Two entries use "${word}" on the same post. Keep one.`);
       taken.add(key);
     }
-    if (replies.length) rule.public_replies = replies;
     if (name) rule.name = name;
     if (raw?.paused) rule.paused = true;
     return rule;

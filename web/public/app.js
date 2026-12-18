@@ -74,21 +74,18 @@ async function save(next, done) {
 const words = (text, by) => text.split(by).map((word) => word.trim()).filter(Boolean);
 
 function read(form) {
-  const { name, post, keywords, message, public_replies } = form.elements;
+  const { name, post, keywords, message } = form.elements;
   return {
     name: name.value.trim(),
     post: post.value.trim(),
     keywords: words(keywords.value, ","),
     message: message.value.trim(),
-    public_replies: words(public_replies.value, "\n"),
   };
 }
 
 function preview(form) {
   const draft = read(form);
   $(".p-keyword", form).textContent = draft.keywords[0] || "link";
-  $(".reply", form).hidden = !draft.public_replies.length;
-  $(".p-reply", form).textContent = draft.public_replies[0] || "";
   $(".p-message", form).textContent = draft.message || "Your DM shows up here.";
   const left = 1000 - new TextEncoder().encode(draft.message).length;
   $(".count", form).textContent = left < 0 ? `${-left} too long` : left < 200 ? `${left} left` : "";
@@ -115,7 +112,6 @@ function card(rule, index) {
     form.elements.post.value = rule.post || "";
     form.elements.keywords.value = (rule.keywords || []).join(", ");
     form.elements.message.value = rule.message || "";
-    form.elements.public_replies.value = (rule.public_replies || []).join("\n");
     error.textContent = "";
     preview(form);
   };
@@ -179,8 +175,7 @@ function render() {
 $("#add").addEventListener("click", () => {
   const list = $("#posts");
   if (!$(".new", list)) {
-    const last = rules[0] || {};
-    const item = card({ keywords: ["link"], public_replies: last.public_replies || ["sent! ♡"] }, -1);
+    const item = card({ keywords: ["link"] }, -1);
     item.classList.add("new");
     list.prepend(item);
     empty();

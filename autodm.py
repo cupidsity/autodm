@@ -12,6 +12,7 @@ Uses Meta's official Instagram API. Needs Python 3.9+ and nothing else.
   python3 autodm.py run       keep running and send DMs (Ctrl+C to stop)
 """
 import getpass
+import hashlib
 import json
 import os
 import random
@@ -23,6 +24,19 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
+
+# Posted under the comment once the DM goes out, picked at random.
+# Change these to whatever sounds like you, or leave the list empty for none.
+PUBLIC_REPLIES = [
+    "sent! ♡",
+    "dm! ♡",
+    "check your dms! ♡",
+    "just sent it! ♡",
+    "sent it over! ♡",
+    "it's in your dms! ♡",
+    "dm'd you! ♡",
+    "on its way! ♡",
+]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = "v26.0"
@@ -207,6 +221,10 @@ def open_db():
     db.execute("""CREATE TABLE IF NOT EXISTS comments (
         id TEXT PRIMARY KEY, post TEXT, person TEXT, status TEXT,
         attempts INTEGER DEFAULT 0, time REAL)""")
+    have = {row[1] for row in db.execute("PRAGMA table_info(comments)")}
+    for column in ("username", "message"):  # added later, so older files need them
+        if column not in have:
+            db.execute(f"ALTER TABLE comments ADD COLUMN {column} TEXT DEFAULT ''")
     db.execute("CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT)")
     db.commit()
     return db
@@ -227,12 +245,15 @@ def is_done(db, comment_id):
                       (comment_id,)).fetchone() is not None
 
 
-def record(db, comment, post_id, status):
+def record(db, comment, post_id, status, message=""):
     with db:
-        db.execute("""INSERT INTO comments VALUES (?,?,?,?,1,?)
+        db.execute("""INSERT INTO comments
+            (id, post, person, status, attempts, time, username, message)
+            VALUES (?,?,?,?,1,?,?,?)
             ON CONFLICT(id) DO UPDATE SET status=excluded.status,
-            attempts=attempts+1, time=excluded.time""",
-                   (comment["id"], post_id, person_of(comment), status, time.time()))
+            attempts=attempts+1, time=excluded.time, message=excluded.message""",
+                   (comment["id"], post_id, person_of(comment), status, time.time(),
+                    username_of(comment), fingerprint(message)))
 
 
 def attempts(db, comment_id):
@@ -240,10 +261,20 @@ def attempts(db, comment_id):
     return row[0] if row else 0
 
 
-def already_messaged(db, post_id, person):
+def already_messaged(db, post_id, comment, message):
+    """One DM per person per post, and never the same message twice anywhere."""
+    person, username = person_of(comment), username_of(comment)
     return bool(person) and db.execute(
-        "SELECT 1 FROM comments WHERE post=? AND person=? AND status='sent'",
-        (post_id, person)).fetchone() is not None
+        """SELECT 1 FROM comments WHERE status='sent' AND (post=? OR message=?)
+        AND (person=? OR (?!='' AND (username=? OR lower(person)=?)))""",
+        (post_id, fingerprint(message), person, username, username, username)
+    ).fetchone() is not None
+
+
+def plan_keys(comment, post_id, rule):
+    """The same test for preview, which can't look back at DMs it never sent."""
+    who = {person_of(comment).lower(), username_of(comment)} - {""}
+    return {(name, about) for name in who for about in (post_id, rule["message"])}
 
 
 def sent_since(db, when):
@@ -255,9 +286,17 @@ def person_of(comment):
     return (comment.get("from") or {}).get("id") or comment.get("username") or ""
 
 
-def name_of(comment):
+def username_of(comment):
     name = comment.get("username") or (comment.get("from") or {}).get("username")
-    return f"@{name}" if name else "someone"
+    return (name or "").lower()
+
+
+def name_of(comment):
+    return f"@{username_of(comment)}" if username_of(comment) else "someone"
+
+
+def fingerprint(message):
+    return hashlib.sha256(message.strip().encode()).hexdigest() if message else ""
 
 
 # ---------- settings ----------
@@ -281,10 +320,6 @@ def load_config():
             raise Stop(f"Rule {n} needs a message.")
         if len(message.encode()) > 1000:
             raise Stop(f"Rule {n}'s message is too long. Instagram allows 1000 bytes.")
-        replies = rule.get("public_replies", [])
-        if not isinstance(replies, list) or not all(
-                isinstance(t, str) and t.strip() for t in replies):
-            raise Stop(f'Rule {n}\'s public_replies should look like ["sent!", "dm!"]')
         if rule.get("post") and not shortcode(rule["post"]):
             raise Stop(f"Rule {n}'s post should be a full Instagram post link.")
     if int(config.get("check_every_seconds", 60)) < 15:
@@ -357,9 +392,10 @@ def check_once(db, config, send=True, limit=None):
         for comment in reversed(new_comments(token, db, post["id"], cutoff)):
             person, who = person_of(comment), name_of(comment)
             rule = find_rule(rules, comment.get("text"), post["code"])
-            skip = (rule is None or person == user_id or who == f"@{username}"
-                    or already_messaged(db, post["id"], person)
-                    or (post["id"], person) in planned)
+            mine = person == user_id or who == f"@{username.lower()}"
+            skip = (rule is None or mine
+                    or already_messaged(db, post["id"], comment, rule["message"])
+                    or not planned.isdisjoint(plan_keys(comment, post["id"], rule)))
             if skip:
                 if send:
                     record(db, comment, post["id"], "skipped")
@@ -367,8 +403,7 @@ def check_once(db, config, send=True, limit=None):
             if not send:
                 log(f'Would DM {who}, who commented "{comment.get("text")}"')
                 count += 1
-                if person:
-                    planned.add((post["id"], person))
+                planned |= plan_keys(comment, post["id"], rule)
                 continue
             if sent_since(db, time.time() - 3600) >= int(config.get("max_dms_per_hour", 200)):
                 log("Reached your hourly limit. The rest will go out later.")
@@ -376,7 +411,7 @@ def check_once(db, config, send=True, limit=None):
             if deliver(db, token, user_id, comment, post["id"], rule["message"].strip()):
                 count += 1
                 log(f"Sent a DM to {who}")
-                reply_publicly(token, comment, rule.get("public_replies"))
+                reply_publicly(token, comment)
                 time.sleep(float(config.get("seconds_between_dms", 2)))
             if limit and count >= limit:
                 return count
@@ -404,12 +439,14 @@ def send_to(db, config, text):
     post, comment, rule = matches[0]
     when = datetime.fromtimestamp(comment_time(comment)).strftime("%b %d %H:%M")
     print(f'Comment: "{comment["text"]}" ({when}, post {post["code"]})\n\n{rule["message"]}\n')
+    if already_messaged(db, post["id"], comment, rule["message"]):
+        print(f"Note: {name_of(comment)} already got this DM.")
     if input("Send this DM? Type yes: ").strip().lower() != "yes":
         raise Stop("Nothing was sent.")
     if not deliver(db, token, user_id, comment, post["id"], rule["message"].strip()):
         return False
     print("Instagram accepted the DM.")
-    reply_publicly(token, comment, rule.get("public_replies"))
+    reply_publicly(token, comment)
     return True
 
 
@@ -464,16 +501,17 @@ def explain(db, config):
         started = datetime.fromtimestamp(float(get_info(db, "started")))
         print(f"  Setup was {started:%b %d %H:%M}. Newest comments:")
         for c in sorted(comments, key=comment_time, reverse=True)[:5]:
-            if person_of(c) == user_id or name_of(c) == f"@{username}":
+            rule = find_rule(rules, c.get("text"), post["code"])
+            if person_of(c) == user_id or name_of(c) == f"@{username.lower()}":
                 why = "skipped, it's your own account"
             elif is_done(db, c["id"]):
                 why = "skipped, already handled"
             elif comment_time(c) < cutoff:
                 why = "skipped, posted before setup or over 7 days ago"
-            elif not find_rule(rules, c.get("text"), post["code"]):
+            elif not rule:
                 why = "skipped, no keyword"
-            elif already_messaged(db, post["id"], person_of(c)):
-                why = "skipped, already got a DM on this post"
+            elif already_messaged(db, post["id"], c, rule["message"]):
+                why = "skipped, this person already got the DM"
             else:
                 why = "would get a DM"
             when = datetime.fromtimestamp(comment_time(c)).strftime("%b %d %H:%M")
@@ -493,16 +531,16 @@ def deliver(db, token, user_id, comment, post_id, message):
         record(db, comment, post_id, "retry" if retry else "failed")
         log(f"DM to {name_of(comment)} failed{', will retry' if retry else ''}: {e}")
         return False
-    record(db, comment, post_id, "sent")
+    record(db, comment, post_id, "sent", message)
     return True
 
 
-def reply_publicly(token, comment, replies):
+def reply_publicly(token, comment):
     """Post one of the short replies under the comment. The DM already went out,
     so a problem here is only reported."""
-    if not replies:
+    if not PUBLIC_REPLIES:
         return
-    text = random.choice(replies)
+    text = random.choice(PUBLIC_REPLIES)
     try:
         call("POST", f"{comment['id']}/replies", token, body={"message": text})
         log(f'Replied "{text}" to {name_of(comment)}')
