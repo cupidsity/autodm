@@ -61,6 +61,15 @@ Instagram refused the DM (error 2534001), and no DM has worked yet.
 Check that the commenter didn't delete the chat.""" + WAIT_HELP
 
 
+# How much of Meta's hourly limit is used, from 0 to 100, and how long until it
+# frees up in minutes. Meta reports both along with its replies.
+usage = {"percent": 0, "wait": 0}
+SLOW_DOWN = 70  # check less often and skip public replies, to save calls for DMs
+NEARLY_OUT = 90  # stop and wait
+
+post_cache = {"key": None, "time": 0, "result": None}
+
+
 class Stop(Exception):
     """A problem the user has to fix before the script can continue."""
 
@@ -91,6 +100,22 @@ def log(text):
 
 # ---------- Instagram API ----------
 
+def read_usage(headers):
+    percents, waits = [], [0]
+    for name in ("X-App-Usage", "X-Business-Use-Case-Usage"):
+        try:
+            data = json.loads(headers.get(name) or "{}")
+            groups = [data] if name == "X-App-Usage" else [g for v in data.values() for g in v]
+            for group in groups:
+                percents += [float(group[k]) for k in
+                             ("call_count", "total_time", "total_cputime") if k in group]
+                waits.append(float(group.get("estimated_time_to_regain_access") or 0))
+        except (ValueError, TypeError, AttributeError, KeyError):
+            continue
+    if percents:
+        usage["percent"], usage["wait"] = max(percents), max(waits)
+
+
 def call(method, path, token, params=None, body=None, versioned=True):
     api = os.environ.get("AUTODM_API") or (
         "https://graph.facebook.com" if is_system(token) else "https://graph.instagram.com")
@@ -107,8 +132,10 @@ def call(method, path, token, params=None, body=None, versioned=True):
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=30) as res:
+            read_usage(res.headers)
             return json.loads(res.read())
     except urllib.error.HTTPError as e:
+        read_usage(e.headers)
         try:
             err = json.loads(e.read()).get("error", {})
         except (ValueError, AttributeError):
@@ -337,7 +364,15 @@ def watched_posts(token, user_id, config):
     wanted = {shortcode(rule["post"]) for rule in rules if rule.get("post")}
     everywhere = any(not rule.get("post") for rule in rules)
     recent = int(config.get("recent_posts", 10)) if everywhere else 0
-    return get_posts(token, user_id, recent, wanted)
+    # Looking posts up costs a call, so remember them. A post that wasn't found, or
+    # a rule for all recent posts, is worth another look every so often.
+    key = (user_id, recent, frozenset(wanted))
+    cached = post_cache["result"] if post_cache["key"] == key else None
+    if cached and (time.time() - post_cache["time"] < 900 or not (recent or cached[1])):
+        return cached
+    result = get_posts(token, user_id, recent, wanted)
+    post_cache.update(key=key, time=time.time(), result=result)
+    return result
 
 
 def find_rule(rules, text, code):
@@ -389,7 +424,13 @@ def check_once(db, config, send=True, limit=None):
         log(f"Couldn't find post {code} on your account. Check its link in config.json.")
     count, planned = 0, set()
     for post in posts:
-        for comment in reversed(new_comments(token, db, post["id"], cutoff)):
+        try:
+            comments = new_comments(token, db, post["id"], cutoff)
+        except ApiError as e:
+            if not e.rate_limited:
+                post_cache["key"] = None  # it may have been deleted, so look again
+            raise
+        for comment in reversed(comments):
             person, who = person_of(comment), name_of(comment)
             rule = find_rule(rules, comment.get("text"), post["code"])
             mine = person == user_id or who == f"@{username.lower()}"
@@ -407,6 +448,8 @@ def check_once(db, config, send=True, limit=None):
                 continue
             if sent_since(db, time.time() - 3600) >= int(config.get("max_dms_per_hour", 200)):
                 log("Reached your hourly limit. The rest will go out later.")
+                return count
+            if usage["percent"] >= NEARLY_OUT:
                 return count
             if deliver(db, token, user_id, comment, post["id"], rule["message"].strip()):
                 count += 1
@@ -473,6 +516,7 @@ def check_token(db):
         return 1
     for name in needed:
         print(f"  {'yes' if name in granted else 'NO '}  {name}")
+    print(f"Meta says you've used {usage['percent']:.0f}% of your hourly limit.")
     if set(needed) <= granted:
         print("The token has everything. If DMs still fail, the limit is on the app itself.")
         return 0
@@ -538,7 +582,7 @@ def deliver(db, token, user_id, comment, post_id, message):
 def reply_publicly(token, comment):
     """Post one of the short replies under the comment. The DM already went out,
     so a problem here is only reported."""
-    if not PUBLIC_REPLIES:
+    if not PUBLIC_REPLIES or usage["percent"] >= SLOW_DOWN:
         return
     text = random.choice(PUBLIC_REPLIES)
     try:
@@ -569,10 +613,26 @@ def setup(db):
     print(f"Connected to @{username}. Only comments made after setup will get a DM.")
 
 
+def is_valid_update():
+    try:
+        with open(__file__, encoding="utf-8") as f:
+            compile(f.read(), __file__, "exec")
+        return True
+    except (OSError, SyntaxError, ValueError):
+        log("The new version of autodm.py has a mistake in it, so keeping the old one.")
+        return False
+
+
 def run(db):
     log(f"Watching comments on @{get_info(db, 'username')}. Press Ctrl+C to stop.")
-    problem = None
+    problem, pace = None, None
+    started_with = os.path.getmtime(__file__)
     while True:
+        if os.environ.get("INVOCATION_ID") and os.path.getmtime(__file__) != started_with:
+            started_with = os.path.getmtime(__file__)
+            if is_valid_update():  # on the server, switch to new code by itself
+                log("autodm was updated. Restarting.")
+                os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), "run"])
         pause = 60
         try:
             config = load_config()  # read every time, so changes apply without a restart
@@ -590,10 +650,21 @@ def run(db):
             check_once(db, config)
         except ApiError as e:
             if e.rate_limited:
-                pause = 900
-                log("Instagram asked us to slow down. Waiting 15 minutes.")
-            else:
-                log(f"Will try again shortly: {e}")
+                pause = max(900, min(usage["wait"], 60) * 60)
+                log(f"Instagram asked us to slow down. Waiting {pause / 60:.0f} minutes.")
+                time.sleep(pause)
+                continue
+            log(f"Will try again shortly: {e}")
+        percent = usage["percent"]
+        now_pace = "wait" if percent >= NEARLY_OUT else "slow" if percent >= SLOW_DOWN else "normal"
+        if now_pace != "normal":
+            pause = max(pause, 900 if now_pace == "wait" else 180)
+        if now_pace != (pace or "normal"):
+            log(f"Using {percent:.0f}% of Instagram's hourly limit. " + {
+                "wait": "Waiting 15 minutes. Nobody will be skipped.",
+                "slow": "Checking every 3 minutes and skipping public replies for now.",
+                "normal": "Back to normal speed."}[now_pace])
+        pace = now_pace
         time.sleep(pause)
 
 

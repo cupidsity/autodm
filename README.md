@@ -184,7 +184,8 @@ you paste again after it finishes, your token ends up on screen.
 **To change posts or messages,** push your new `config.json`, or use the dashboard in
 Part 6. The server checks GitHub every minute and picks up changes by itself.
 
-**To update autodm's code,** run this in Cloud Shell:
+**Updates to `autodm.py`** are picked up by themselves too. If `cloud-setup.sh` changes,
+run this in Cloud Shell:
 
 ```
 gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && git pull && bash cloud-setup.sh"
@@ -251,6 +252,9 @@ everyone out.
 - Only comments made after `setup` are answered. Use `send` for older ones.
 - If autodm was off, it catches up on comments from the last 7 days.
 - Don't run two copies at the same time.
+- Meta limits how many requests your app can make each hour, and checking comments counts.
+  autodm reads the usage Meta reports. At 70% it checks every 3 minutes and skips public
+  replies, and at 90% it waits 15 minutes. DMs are delayed, not skipped.
 - If your token leaks, click **Revoke tokens** on the System users page, make a new one,
   and run `setup` again.
 - `token.txt` and `history.db` are kept out of Git. Never upload them.
