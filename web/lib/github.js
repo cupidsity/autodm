@@ -1,0 +1,55 @@
+// Settings live in config.json in your GitHub repo. The server pulls them from there.
+const API = process.env.GITHUB_API || "https://api.github.com";
+
+class GitHubError extends Error {}
+
+async function request(method, body) {
+  const branch = process.env.GITHUB_BRANCH || "main";
+  const url = `${API}/repos/${process.env.GITHUB_REPO}/contents/config.json`;
+  let response;
+  try {
+    response = await fetch(method === "GET" ? `${url}?ref=${encodeURIComponent(branch)}` : url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "autodm-dashboard",
+      },
+      body: body && JSON.stringify({ ...body, branch }),
+      cache: "no-store",
+    });
+  } catch {
+    throw new GitHubError("Couldn't reach GitHub. Try again in a minute.");
+  }
+  if (response.ok) return response.json();
+  if (response.status === 409 || response.status === 422) {
+    const conflict = new GitHubError("Your posts were changed somewhere else. Reload the page, then make your change again.");
+    conflict.status = 409;
+    throw conflict;
+  }
+  if (response.status === 401) throw new GitHubError("GitHub rejected GITHUB_TOKEN. It may have expired, so make a new one.");
+  if (response.status === 403 || response.status === 404)
+    throw new GitHubError("GitHub can't open config.json. Check GITHUB_REPO, and that the token has Contents set to Read and write.");
+  throw new GitHubError(`GitHub had a problem (${response.status}). Try again in a minute.`);
+}
+
+async function load() {
+  const file = await request("GET");
+  try {
+    return { config: JSON.parse(Buffer.from(file.content, "base64").toString("utf8")), sha: file.sha };
+  } catch {
+    throw new GitHubError("config.json has a typo. Fix it on GitHub, then reload.");
+  }
+}
+
+async function save(config, sha) {
+  const saved = await request("PUT", {
+    message: "Update posts from the dashboard",
+    content: Buffer.from(`${JSON.stringify(config, null, 2)}\n`).toString("base64"),
+    sha,
+  });
+  return saved.content.sha;
+}
+
+module.exports = { load, save, GitHubError };

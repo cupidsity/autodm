@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Run this on the cloud server, from inside the autodm folder:
+#   bash cloud-setup.sh
+# It asks for your Instagram token the first time, then keeps autodm running,
+# including after reboots, and checks GitHub every minute for new settings.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+
+command -v python3 >/dev/null || { sudo apt-get update -q; sudo apt-get install -yq python3; }
+[ -s token.txt ] || python3 autodm.py setup
+
+sudo tee /etc/systemd/system/autodm.service >/dev/null <<UNIT
+[Unit]
+Description=Instagram comment to DM
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=$(id -un)
+WorkingDirectory=$PWD
+ExecStart=$(command -v python3) $PWD/autodm.py run
+Restart=always
+RestartSec=300
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+sudo tee /etc/systemd/system/autodm-update.service >/dev/null <<UNIT
+[Unit]
+Description=Get autodm settings from GitHub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=$(id -un)
+WorkingDirectory=$PWD
+ExecStart=$(command -v git) pull --ff-only --quiet
+TimeoutStartSec=50
+UNIT
+
+sudo tee /etc/systemd/system/autodm-update.timer >/dev/null <<UNIT
+[Unit]
+Description=Check GitHub for new autodm settings every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+sudo systemctl daemon-reload
+sudo systemctl enable autodm autodm-update.timer
+sudo systemctl start autodm-update.service || echo "Couldn't reach GitHub yet. It will keep trying."
+sudo systemctl restart autodm-update.timer
+sudo systemctl restart autodm
+sleep 5
+sudo journalctl -u autodm -n 10 --no-pager -o cat
+echo
+echo "autodm is set up. To see what it's doing: sudo journalctl -u autodm -f"

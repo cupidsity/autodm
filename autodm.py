@@ -1,0 +1,600 @@
+#!/usr/bin/env python3
+"""Send a DM to people who comment a keyword on your Instagram posts.
+
+Uses Meta's official Instagram API. Needs Python 3.9+ and nothing else.
+
+  python3 autodm.py setup     save your access token and check the connection
+  python3 autodm.py check     show which permissions your token has
+  python3 autodm.py preview   show who would get a DM, without sending anything
+  python3 autodm.py test      send ONE real DM (and public reply) and report what happened
+  python3 autodm.py send "some text"
+                              DM the one comment from the last 7 days with that text
+  python3 autodm.py run       keep running and send DMs (Ctrl+C to stop)
+"""
+import getpass
+import json
+import os
+import random
+import re
+import sqlite3
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+VERSION = "v26.0"
+DAY = 86400
+REPLY_WINDOW = 7 * DAY - 600  # Meta allows 7 days; stop 10 minutes early
+MAX_ATTEMPTS = 5
+TOKEN_FILE = os.path.join(HERE, "token.txt")
+CONFIG_FILE = os.path.join(HERE, "config.json")
+DB_FILE = os.path.join(HERE, "history.db")
+
+WAIT_HELP = """
+Things to try, in order:
+  1. Run: python3 autodm.py check     (all three permissions should say yes)
+  2. Make sure your Meta app says Published.
+  3. Make a new token after publishing, and run setup again.
+  4. Wait 30 to 60 minutes and try once more. Meta can take a while to catch up.
+If it still fails hours later, your app may need Advanced Access (App Review).
+The comment was not marked as done, so it can be retried."""
+
+ACCESS_HELP = """
+Instagram refused the DM (error 2534001), and no DM has worked yet.
+Check that the commenter didn't delete the chat.""" + WAIT_HELP
+
+
+class Stop(Exception):
+    """A problem the user has to fix before the script can continue."""
+
+
+class ApiError(Exception):
+    def __init__(self, message, code=None, subcode=None, status=None):
+        super().__init__(message)
+        self.code, self.subcode, self.status = code, subcode, status
+
+    @property
+    def rate_limited(self):
+        return self.status == 429 or self.code in (4, 17, 32, 613, 80002, 80006)
+
+    @property
+    def temporary(self):
+        return self.status is None or self.status >= 500 or self.code in (1, 2)
+
+
+def is_system(token):
+    """Business settings (system user) tokens start with EAA and don't use
+    the same address as Instagram Login tokens, which start with IG."""
+    return token.startswith("EAA")
+
+
+def log(text):
+    print(f"[{datetime.now():%b %d %H:%M:%S}] {text}", flush=True)
+
+
+# ---------- Instagram API ----------
+
+def call(method, path, token, params=None, body=None, versioned=True):
+    api = os.environ.get("AUTODM_API") or (
+        "https://graph.facebook.com" if is_system(token) else "https://graph.instagram.com")
+    url = f"{api}/{VERSION}/{path}" if versioned else f"{api}/{path}"
+    params = dict(params or {})
+    if method == "GET":  # the way Meta documents passing the token when reading
+        params["access_token"] = token
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    headers = {"Content-Type": "application/json"}
+    if method != "GET":
+        headers["Authorization"] = f"Bearer {token}"
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as res:
+            return json.loads(res.read())
+    except urllib.error.HTTPError as e:
+        try:
+            err = json.loads(e.read()).get("error", {})
+        except (ValueError, AttributeError):
+            err = {}
+        error = ApiError(err.get("message", f"HTTP {e.code}"), err.get("code"),
+                         err.get("error_subcode"), e.code)
+    except (OSError, ValueError) as e:
+        raise ApiError(f"Connection problem: {getattr(e, 'reason', e)}") from None
+    if error.code == 190:
+        detail = str(error).replace(token, "[token]")
+        raise Stop("Instagram says your access token is invalid or expired. Generate a "
+                   "new one, then run: python3 autodm.py setup\n"
+                   f"Instagram's exact words: {detail}")
+    if error.subcode == 2534041 or "disabled access" in str(error).lower():
+        raise Stop("Instagram is blocking message access. In the Instagram app, go to "
+                   "Settings > Messages and story replies, find 'Connected tools', and turn "
+                   "on 'Allow access to messages'. Wait a minute, then try again.")
+    if error.code == 10 or (error.code and 200 <= error.code <= 299):
+        raise Stop(f"Your app is missing a permission. Instagram said: {error}\n{WAIT_HELP}")
+    raise error
+
+
+def get_system_account(token):
+    """Find the Instagram account assigned to a system user."""
+    try:
+        reply = call("GET", "me/permissions", token)
+        granted = {p["permission"] for p in reply["data"] if p.get("status") == "granted"}
+    except (ApiError, Stop, KeyError):
+        granted = None  # can't tell, so carry on
+    if granted is not None:
+        missing = {"instagram_basic", "instagram_manage_comments",
+                   "instagram_manage_messages"} - granted
+        if missing:
+            raise Stop("This token is missing: " + ", ".join(sorted(missing)) + "\n"
+                       "Generate it again and tick those permissions.")
+    try:
+        found = call("GET", "me/assigned_instagram_accounts", token,
+                     {"fields": "id,username"}).get("data", [])
+    except ApiError:
+        found = []
+    if len(found) == 1 and found[0].get("username"):
+        return str(found[0]["id"]), found[0]["username"]
+    print("Couldn't pick your Instagram account automatically. Copy its ID from "
+          "Business settings > Instagram profiles.")
+    user_id = input("Instagram ID: ").strip()
+    if not user_id.isdigit():
+        raise Stop("The ID should be all numbers.")
+    return user_id, call("GET", user_id, token, {"fields": "username"})["username"]
+
+
+def get_account(token):
+    if is_system(token):
+        return get_system_account(token)
+    me = call("GET", "me", token, {"fields": "user_id,username"})
+    if isinstance(me.get("data"), list) and me["data"]:
+        me = me["data"][0]
+    return str(me["user_id"]), me["username"]
+
+
+def shortcode(link):
+    match = re.search(r"/(?:p|reel|reels|tv)/([\w-]+)", link or "")
+    return match.group(1) if match else None
+
+
+def get_posts(token, user_id, recent, wanted):
+    """The most recent posts, plus any older posts named in the rules."""
+    posts, missing, after, seen = [], set(wanted), None, 0
+    while seen < 1000:
+        params = {"fields": "id,permalink", "limit": 50}
+        if after:
+            params["after"] = after
+        page = call("GET", f"{user_id}/media", token, params)
+        for post in page.get("data", []):
+            code = shortcode(post.get("permalink"))
+            if seen < recent or code in missing:
+                posts.append({"id": post["id"], "code": code})
+                missing.discard(code)
+            seen += 1
+        after = page.get("paging", {}).get("cursors", {}).get("after")
+        if not after or not page.get("data") or (seen >= recent and not missing):
+            break
+    return posts, missing
+
+
+def comment_time(comment):
+    return datetime.strptime(comment["timestamp"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+
+
+def new_comments(token, db, post_id, cutoff):
+    """Newest first, stopping once a whole page is old or already handled."""
+    found, after = [], None
+    for _ in range(100):
+        params = {"fields": "id,text,timestamp,username,from", "limit": 50}
+        if after:
+            params["after"] = after
+        page = call("GET", f"{post_id}/comments", token, params)
+        fresh = [c for c in page.get("data", [])
+                 if comment_time(c) >= cutoff and not is_done(db, c["id"])]
+        found += fresh
+        after = page.get("paging", {}).get("cursors", {}).get("after")
+        if not fresh or not after:
+            break
+    return found
+
+
+# ---------- history ----------
+
+def open_db():
+    db = sqlite3.connect(DB_FILE)
+    db.execute("""CREATE TABLE IF NOT EXISTS comments (
+        id TEXT PRIMARY KEY, post TEXT, person TEXT, status TEXT,
+        attempts INTEGER DEFAULT 0, time REAL)""")
+    db.execute("CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT)")
+    db.commit()
+    return db
+
+
+def get_info(db, key):
+    row = db.execute("SELECT value FROM info WHERE key=?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def set_info(db, key, value):
+    with db:
+        db.execute("INSERT OR REPLACE INTO info VALUES (?,?)", (key, str(value)))
+
+
+def is_done(db, comment_id):
+    return db.execute("SELECT 1 FROM comments WHERE id=? AND status!='retry'",
+                      (comment_id,)).fetchone() is not None
+
+
+def record(db, comment, post_id, status):
+    with db:
+        db.execute("""INSERT INTO comments VALUES (?,?,?,?,1,?)
+            ON CONFLICT(id) DO UPDATE SET status=excluded.status,
+            attempts=attempts+1, time=excluded.time""",
+                   (comment["id"], post_id, person_of(comment), status, time.time()))
+
+
+def attempts(db, comment_id):
+    row = db.execute("SELECT attempts FROM comments WHERE id=?", (comment_id,)).fetchone()
+    return row[0] if row else 0
+
+
+def already_messaged(db, post_id, person):
+    return bool(person) and db.execute(
+        "SELECT 1 FROM comments WHERE post=? AND person=? AND status='sent'",
+        (post_id, person)).fetchone() is not None
+
+
+def sent_since(db, when):
+    return db.execute("SELECT COUNT(*) FROM comments WHERE status='sent' AND time>?",
+                      (when,)).fetchone()[0]
+
+
+def person_of(comment):
+    return (comment.get("from") or {}).get("id") or comment.get("username") or ""
+
+
+def name_of(comment):
+    name = comment.get("username") or (comment.get("from") or {}).get("username")
+    return f"@{name}" if name else "someone"
+
+
+# ---------- settings ----------
+
+def load_config():
+    try:
+        with open(CONFIG_FILE, encoding="utf-8") as f:
+            config = json.load(f)
+    except FileNotFoundError:
+        raise Stop("config.json is missing. Keep it in the same folder as autodm.py.")
+    except ValueError as e:
+        raise Stop(f"config.json has a typo: {e}")
+    rules = config.get("rules")
+    if not isinstance(rules, list) or not all(isinstance(x, dict) for x in rules):
+        raise Stop('config.json needs a list called "rules".')
+    for n, rule in enumerate(rules, 1):
+        if not isinstance(rule.get("keywords"), list) or not any(rule["keywords"]):
+            raise Stop(f'Rule {n} needs keywords, like "keywords": ["link"]')
+        message = rule.get("message", "").strip()
+        if not message:
+            raise Stop(f"Rule {n} needs a message.")
+        if len(message.encode()) > 1000:
+            raise Stop(f"Rule {n}'s message is too long. Instagram allows 1000 bytes.")
+        replies = rule.get("public_replies", [])
+        if not isinstance(replies, list) or not all(
+                isinstance(t, str) and t.strip() for t in replies):
+            raise Stop(f'Rule {n}\'s public_replies should look like ["sent!", "dm!"]')
+        if rule.get("post") and not shortcode(rule["post"]):
+            raise Stop(f"Rule {n}'s post should be a full Instagram post link.")
+    if int(config.get("check_every_seconds", 60)) < 15:
+        raise Stop("check_every_seconds must be 15 or more.")
+    config["rules"] = [rule for rule in rules if not rule.get("paused")]
+    return config
+
+
+def watched_posts(token, user_id, config):
+    """Only posts that a rule covers, so comments on other posts stay
+    unanswered and can still get a DM if you add that post later."""
+    rules = config["rules"]
+    if not rules:
+        return [], set()
+    wanted = {shortcode(rule["post"]) for rule in rules if rule.get("post")}
+    everywhere = any(not rule.get("post") for rule in rules)
+    recent = int(config.get("recent_posts", 10)) if everywhere else 0
+    return get_posts(token, user_id, recent, wanted)
+
+
+def find_rule(rules, text, code):
+    """Whole-word match, ignoring case. Rules for a specific post win."""
+    for rule in sorted(rules, key=lambda r: not r.get("post")):
+        if rule.get("post") and shortcode(rule["post"]) != code:
+            continue
+        for word in filter(None, rule["keywords"]):
+            if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text or "", re.IGNORECASE):
+                return rule
+    return None
+
+
+def save_token(db, token):
+    fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(token)
+    set_info(db, "token_saved", time.time())
+
+
+def load_token(db):
+    try:
+        with open(TOKEN_FILE) as f:
+            token = f.read().strip()
+    except FileNotFoundError:
+        raise Stop("Run this first: python3 autodm.py setup")
+    if not is_system(token) and time.time() - float(get_info(db, "token_saved") or 0) > 7 * DAY:
+        try:
+            reply = call("GET", "refresh_access_token", token, versioned=False,
+                         params={"grant_type": "ig_refresh_token"})
+            token = reply["access_token"]
+            save_token(db, token)
+            log("Renewed your access token.")
+        except (ApiError, KeyError) as e:
+            log(f"Couldn't renew the access token yet, will try again: {e}")
+    return token
+
+
+# ---------- main work ----------
+
+def check_once(db, config, send=True, limit=None):
+    """One pass over your posts. Returns how many DMs were sent (or would be)."""
+    token = load_token(db)
+    user_id, username = get_info(db, "user_id"), get_info(db, "username")
+    cutoff = max(float(get_info(db, "started")), time.time() - REPLY_WINDOW)
+    rules = config["rules"]
+    posts, missing = watched_posts(token, user_id, config)
+    for code in missing:
+        log(f"Couldn't find post {code} on your account. Check its link in config.json.")
+    count, planned = 0, set()
+    for post in posts:
+        for comment in reversed(new_comments(token, db, post["id"], cutoff)):
+            person, who = person_of(comment), name_of(comment)
+            rule = find_rule(rules, comment.get("text"), post["code"])
+            skip = (rule is None or person == user_id or who == f"@{username}"
+                    or already_messaged(db, post["id"], person)
+                    or (post["id"], person) in planned)
+            if skip:
+                if send:
+                    record(db, comment, post["id"], "skipped")
+                continue
+            if not send:
+                log(f'Would DM {who}, who commented "{comment.get("text")}"')
+                count += 1
+                if person:
+                    planned.add((post["id"], person))
+                continue
+            if sent_since(db, time.time() - 3600) >= int(config.get("max_dms_per_hour", 200)):
+                log("Reached your hourly limit. The rest will go out later.")
+                return count
+            if deliver(db, token, user_id, comment, post["id"], rule["message"].strip()):
+                count += 1
+                log(f"Sent a DM to {who}")
+                reply_publicly(token, comment, rule.get("public_replies"))
+                time.sleep(float(config.get("seconds_between_dms", 2)))
+            if limit and count >= limit:
+                return count
+    return count
+
+
+def send_to(db, config, text):
+    """DM one chosen comment, even if it was posted before setup."""
+    if not text.strip():
+        raise Stop('Say which comment, like: python3 autodm.py send "link please"')
+    token, user_id = load_token(db), get_info(db, "user_id")
+    rules = config["rules"]
+    posts, _ = watched_posts(token, user_id, config)
+    matches = []
+    for post in posts:
+        for c in new_comments(token, db, post["id"], time.time() - REPLY_WINDOW):
+            rule = find_rule(rules, c.get("text"), post["code"])
+            if rule and text.strip().casefold() in c["text"].casefold():
+                matches.append((post, c, rule))
+    if len(matches) != 1:
+        for post, c, _ in matches:
+            print(f'  {post["code"]}: "{c["text"]}"')
+        raise Stop(f"Found {len(matches)} matching comments that haven't been answered, "
+                   "but need exactly 1. Nothing was sent.")
+    post, comment, rule = matches[0]
+    when = datetime.fromtimestamp(comment_time(comment)).strftime("%b %d %H:%M")
+    print(f'Comment: "{comment["text"]}" ({when}, post {post["code"]})\n\n{rule["message"]}\n')
+    if input("Send this DM? Type yes: ").strip().lower() != "yes":
+        raise Stop("Nothing was sent.")
+    if not deliver(db, token, user_id, comment, post["id"], rule["message"].strip()):
+        return False
+    print("Instagram accepted the DM.")
+    reply_publicly(token, comment, rule.get("public_replies"))
+    return True
+
+
+def check_token(db):
+    """List the token's permissions, asking Instagram in two different ways."""
+    token = load_token(db)
+    needed = ["instagram_basic", "instagram_manage_comments", "instagram_manage_messages"]
+    if not is_system(token):
+        needed = ["instagram_business_" + n.replace("instagram_", "") for n in needed]
+    granted = None
+    try:
+        info = call("GET", "debug_token", token, {"input_token": token})["data"]
+        granted = set(info.get("scopes") or [])
+    except (ApiError, Stop, KeyError) as e:
+        print(f"First check didn't work: {str(e).replace(token, '[token]')}")
+    if not granted:
+        try:
+            reply = call("GET", "me/permissions", token)
+            granted = {p["permission"] for p in reply["data"] if p.get("status") == "granted"}
+        except (ApiError, Stop, KeyError) as e:
+            print(f"Second check didn't work: {str(e).replace(token, '[token]')}")
+    if not granted:
+        print("Couldn't read this token's permissions.")
+        return 1
+    for name in needed:
+        print(f"  {'yes' if name in granted else 'NO '}  {name}")
+    if set(needed) <= granted:
+        print("The token has everything. If DMs still fail, the limit is on the app itself.")
+        return 0
+    print("The token is missing something. Generate a new one with every box above ticked, "
+          "then run setup again.")
+    return 1
+
+
+def explain(db, config):
+    """Say what Instagram returned and why each recent comment was passed over."""
+    token = load_token(db)
+    user_id, username = get_info(db, "user_id"), get_info(db, "username")
+    cutoff = max(float(get_info(db, "started")), time.time() - REPLY_WINDOW)
+    rules = config["rules"]
+    posts, _ = watched_posts(token, user_id, config)
+    print("\nWhat Instagram showed the script:")
+    for post in posts:
+        total = call("GET", post["id"], token, {"fields": "comments_count"}).get("comments_count")
+        page = call("GET", f"{post['id']}/comments", token,
+                    {"fields": "id,text,timestamp,username,from", "limit": 50})
+        comments = page.get("data", [])
+        print(f"Post {post['code']}: {total} comment(s) in total, {len(comments)} readable")
+        if total and not comments:
+            print("  Instagram is hiding the comments. Your Meta app probably needs to be "
+                  "published, or the token needs comment access.")
+        started = datetime.fromtimestamp(float(get_info(db, "started")))
+        print(f"  Setup was {started:%b %d %H:%M}. Newest comments:")
+        for c in sorted(comments, key=comment_time, reverse=True)[:5]:
+            if person_of(c) == user_id or name_of(c) == f"@{username}":
+                why = "skipped, it's your own account"
+            elif is_done(db, c["id"]):
+                why = "skipped, already handled"
+            elif comment_time(c) < cutoff:
+                why = "skipped, posted before setup or over 7 days ago"
+            elif not find_rule(rules, c.get("text"), post["code"]):
+                why = "skipped, no keyword"
+            elif already_messaged(db, post["id"], person_of(c)):
+                why = "skipped, already got a DM on this post"
+            else:
+                why = "would get a DM"
+            when = datetime.fromtimestamp(comment_time(c)).strftime("%b %d %H:%M")
+            print(f'  {when} {name_of(c)} "{c.get("text")}": {why}')
+
+
+def deliver(db, token, user_id, comment, post_id, message):
+    try:
+        call("POST", f"{user_id}/messages", token,
+             body={"recipient": {"comment_id": comment["id"]}, "message": {"text": message}})
+    except ApiError as e:
+        if e.rate_limited:
+            raise
+        if e.subcode == 2534001 and not sent_since(db, 0):
+            raise Stop(ACCESS_HELP)
+        retry = e.temporary and attempts(db, comment["id"]) + 1 < MAX_ATTEMPTS
+        record(db, comment, post_id, "retry" if retry else "failed")
+        log(f"DM to {name_of(comment)} failed{', will retry' if retry else ''}: {e}")
+        return False
+    record(db, comment, post_id, "sent")
+    return True
+
+
+def reply_publicly(token, comment, replies):
+    """Post one of the short replies under the comment. The DM already went out,
+    so a problem here is only reported."""
+    if not replies:
+        return
+    text = random.choice(replies)
+    try:
+        call("POST", f"{comment['id']}/replies", token, body={"message": text})
+        log(f'Replied "{text}" to {name_of(comment)}')
+    except (ApiError, Stop) as e:
+        log(f"The DM was sent, but the public reply failed: {e}")
+
+
+def setup(db):
+    print("Paste your Instagram access token and press Enter.")
+    token = getpass.getpass("Token (it stays hidden as you paste): ")
+    token = "".join(token.split()).strip("\"'")
+    if not token:
+        raise Stop("No token entered.")
+    print(f"Got {len(token)} characters.")
+    if len(token) < 60:
+        raise Stop("That's too short to be an access token. It may be the app secret or "
+                   "app ID, or only part of the token. Copy the whole token and try again.")
+    if not token.startswith(("IG", "EAA")):
+        print("Note: tokens usually start with EAA or IG, and this one doesn't.")
+    user_id, username = get_account(token)
+    save_token(db, token)
+    set_info(db, "user_id", user_id)
+    set_info(db, "username", username)
+    if not get_info(db, "started"):
+        set_info(db, "started", time.time())
+    print(f"Connected to @{username}. Only comments made after setup will get a DM.")
+
+
+def run(db):
+    log(f"Watching comments on @{get_info(db, 'username')}. Press Ctrl+C to stop.")
+    problem = None
+    while True:
+        pause = 60
+        try:
+            config = load_config()  # read every time, so changes apply without a restart
+            if problem:
+                log("config.json is fixed. Carrying on.")
+            problem = None
+        except Stop as e:
+            if str(e) != problem:
+                log(f"Not sending anything until this is fixed: {e}")
+            problem = str(e)
+            time.sleep(pause)
+            continue
+        pause = int(config.get("check_every_seconds", 60))
+        try:
+            check_once(db, config)
+        except ApiError as e:
+            if e.rate_limited:
+                pause = 900
+                log("Instagram asked us to slow down. Waiting 15 minutes.")
+            else:
+                log(f"Will try again shortly: {e}")
+        time.sleep(pause)
+
+
+def main():
+    command = sys.argv[1] if len(sys.argv) > 1 else ""
+    if (command not in ("setup", "check", "preview", "test", "run", "send")
+            or len(sys.argv) != (3 if command == "send" else 2)):
+        print(__doc__)
+        return 1
+    db = open_db()
+    try:
+        if command == "setup":
+            setup(db)
+            return 0
+        if command == "check":
+            return check_token(db)
+        config = load_config()
+        if not get_info(db, "started"):
+            raise Stop("Run this first: python3 autodm.py setup")
+        if command == "run":
+            run(db)
+        elif command == "send":
+            return 0 if send_to(db, config, sys.argv[2]) else 1
+        elif command == "preview":
+            print(f"{check_once(db, config, send=False)} DM(s) would be sent. Nothing was sent.")
+            explain(db, config)
+        elif check_once(db, config, limit=1):
+            print("It worked. Check that the DM arrived (it may be in Message Requests).")
+        else:
+            print("No DM was sent. Have someone else comment your keyword on a recent post, "
+                  "wait a minute, and try again. If comments never show up, your Meta app "
+                  "may need to be published (Live).")
+    except (Stop, ApiError) as e:
+        print(e)
+        return 1
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

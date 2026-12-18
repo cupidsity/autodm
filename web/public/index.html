@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#38261c">
+  <meta name="robots" content="noindex">
+  <title>autodm</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="cat" role="img" aria-label="a little pixel cat"></div>
+    <div class="title">
+      <h1>autodm</h1>
+      <p id="summary">your auto replies</p>
+    </div>
+    <button id="logout" class="quiet" type="button" hidden>log out</button>
+  </header>
+
+  <main>
+    <form id="login" class="panel" hidden>
+      <label for="password">password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button type="submit">log in</button>
+      <p class="error" role="alert"></p>
+    </form>
+
+    <section id="dashboard" hidden>
+      <button id="add" type="button">add a post</button>
+      <p id="empty" class="empty" hidden>No posts yet. Add one, and people who comment your keyword will get your DM.</p>
+      <ul id="posts"></ul>
+    </section>
+
+    <p id="problem" class="problem" role="alert" hidden></p>
+    <noscript><p class="problem">Turn on JavaScript to use the dashboard.</p></noscript>
+  </main>
+
+  <p id="toast" role="status"></p>
+
+  <template id="post-template">
+    <li class="panel post">
+      <div class="bar">
+        <button class="open" type="button" aria-expanded="false">
+          <span class="name"></span>
+          <span class="detail"></span>
+        </button>
+        <button class="pause small" type="button"></button>
+      </div>
+      <form class="editor" hidden novalidate>
+        <div class="fields">
+          <label>name <small>only you see this</small>
+            <input name="name" maxlength="80" placeholder="holiday photobooth">
+          </label>
+          <label>instagram post link <small>leave empty for all recent posts</small>
+            <input name="post" type="url" inputmode="url" placeholder="https://www.instagram.com/p/...">
+          </label>
+          <label>keywords <small>separate with commas</small>
+            <input name="keywords" autocapitalize="none" placeholder="link, code">
+          </label>
+          <label>DM
+            <textarea name="message" rows="6" placeholder="here you go! ♡"></textarea>
+            <small class="count"></small>
+          </label>
+          <label>public replies <small>one per line, picked at random. leave empty for none</small>
+            <textarea name="public_replies" rows="3" placeholder="sent! ♡"></textarea>
+          </label>
+        </div>
+        <div class="preview" aria-label="preview">
+          <p class="where">comments</p>
+          <p class="comment"><b>someone</b> <span class="p-keyword"></span></p>
+          <p class="comment reply"><b>you</b> <span class="p-reply"></span></p>
+          <p class="where">their DMs</p>
+          <p class="dm p-message"></p>
+        </div>
+        <p class="error" role="alert"></p>
+        <div class="actions">
+          <button class="save" type="submit">save</button>
+          <button class="cancel small" type="button">cancel</button>
+          <button class="delete small" type="button">delete</button>
+        </div>
+      </form>
+    </li>
+  </template>
+  <script src="app.js"></script>
+</body>
+</html>

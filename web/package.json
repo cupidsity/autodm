@@ -1,0 +1,1 @@
+{ "name": "autodm-dashboard", "private": true, "engines": { "node": ">=20" } }
