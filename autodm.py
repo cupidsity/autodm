@@ -68,6 +68,7 @@ Check that the commenter didn't delete the chat.""" + WAIT_HELP
 # How much of Meta's hourly limit is used, from 0 to 100, and how long until it
 # frees up in minutes. Meta reports both along with its replies.
 usage = {"percent": 0, "wait": 0}
+used = {}  # the same, per kind of request, because DMs have a limit of their own
 usage_kinds = {}  # which of Meta's limits each request counted toward
 SLOW_DOWN = 70  # check less often and skip public replies, to save calls for DMs
 NEARLY_OUT = 90  # stop and wait
@@ -134,6 +135,16 @@ def read_usage(headers, what=""):
         usage_kinds[what] = ", ".join(kinds) or "not reported"
     if percents:
         usage["percent"], usage["wait"] = max(percents), max(waits)
+        if what:
+            used[what] = (max(percents), time.time())
+
+
+def percent_used(*kinds):
+    """Meta's latest figure for these requests. After 15 minutes it's out of date,
+    and another request is the only way to get a new one."""
+    recent = [percent for percent, when in (used.get(kind, (0, 0)) for kind in kinds)
+              if time.time() - when < 900]
+    return max(recent, default=0)
 
 
 def call(method, path, token, params=None, body=None, versioned=True):
@@ -550,7 +561,11 @@ def check_once(db, config, send=True, limit=None):
                 log(f"Sent {most} DMs in the last hour, which is the limit for now. "
                     f"{waiting(db)} waiting. They'll all go out later.")
             break
-        if usage["percent"] >= NEARLY_OUT:
+        if percent_used("sending DMs") >= NEARLY_OUT:
+            if time.time() - state["told"] > 1800:
+                state["told"] = time.time()
+                log(f"Using {percent_used('sending DMs'):.0f}% of Instagram's limit for DMs. "
+                    f"{waiting(db)} waiting. They'll all go out later.")
             break
         if count >= BATCH:
             state["more"] = True
@@ -733,7 +748,7 @@ def deliver(db, token, user_id, comment, post_id, message):
 def reply_publicly(token, comment):
     """Post one of the short replies under the comment. The DM already went out,
     so a problem here is only reported."""
-    if not PUBLIC_REPLIES or usage["percent"] >= SLOW_DOWN:
+    if not PUBLIC_REPLIES or percent_used("public replies", "checking comments") >= SLOW_DOWN:
         return
     text = random.choice(PUBLIC_REPLIES)
     try:
@@ -820,13 +835,13 @@ def run(db):
                 time.sleep(pause)
                 continue
             log(f"Will try again shortly: {e}")
-        percent = usage["percent"]
+        percent = percent_used("checking comments", "finding posts", "public replies")
         now_pace = "wait" if percent >= NEARLY_OUT else "slow" if percent >= SLOW_DOWN else "normal"
         if now_pace != "normal":
             pause = max(pause, 900 if now_pace == "wait" else 300)
         if now_pace != (pace or "normal"):
-            log(f"Using {percent:.0f}% of Instagram's hourly limit. " + {
-                "wait": "Waiting 15 minutes. Nobody will be skipped.",
+            log(f"Using {percent:.0f}% of Instagram's limit for checking comments. " + {
+                "wait": "Waiting 15 minutes.",
                 "slow": "Checking every 5 minutes and skipping public replies for now.",
                 "normal": "Back to normal speed."}[now_pace])
         pace = now_pace

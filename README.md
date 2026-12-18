@@ -257,11 +257,13 @@ everyone out.
 - Everyone who comments goes on a waiting list, oldest first, and stays there until they
   get the DM or Meta's 7 days run out. Failed DMs are retried, waiting longer each time.
   Twice a day autodm rereads the last week of comments to catch any it missed.
-- Meta's limit in December 2026 was 750 of these DMs an hour. If Instagram ever says
+- Meta's docs say 750 of these DMs an hour (December 2026), but Meta also counted them
+  toward the app's general limit, which starts at 200 an hour. autodm reads the real
+  figure and waits when it's nearly used up. If Instagram ever says
   that's too many, autodm waits, lowers its own limit, and slowly works back up.
 - Meta also limits how often your app can check comments.
-  autodm reads the usage Meta reports. At 70% it checks every 5 minutes and skips public
-  replies, and at 90% it waits 15 minutes. DMs are delayed, not skipped.
+  At 70% of that limit it checks every 5 minutes and skips public replies, and at 90% it
+  waits 15 minutes.
 - If your token leaks, click **Revoke tokens** on the System users page, make a new one,
   and run `setup` again.
 - `token.txt` and `history.db` are kept out of Git. Never upload them.
