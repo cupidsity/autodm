@@ -100,7 +100,7 @@ Edit `config.json` and replace the example with your own:
   ],
   "recent_posts": 10,
   "check_every_seconds": 180,
-  "max_dms_per_hour": 200,
+  "max_dms_per_hour": 500,
   "seconds_between_dms": 2
 }
 ```
@@ -111,7 +111,7 @@ Edit `config.json` and replace the example with your own:
 - **Public replies** like "sent! ♡" are the same for every post. Change the list called
   `PUBLIC_REPLIES` at the top of `autodm.py`, or empty it to turn them off.
 - **`check_every_seconds`** is how often it looks for comments. Checking less often leaves
-  more of your hourly limit for DMs. Each post uses one request per check.
+  more room for other requests. With more than 5 posts it checks every 5 minutes.
 - Keywords ignore capitals and only match whole words: "LINK pls" works, "linked" doesn't.
 
 ## Part 4: Test it
@@ -254,7 +254,12 @@ everyone out.
 - Only comments made after `setup` are answered. Use `send` for older ones.
 - If autodm was off, it catches up on comments from the last 7 days.
 - Don't run two copies at the same time.
-- Meta limits how many requests your app can make each hour, and checking comments counts.
+- Everyone who comments goes on a waiting list, oldest first, and stays there until they
+  get the DM or Meta's 7 days run out. Failed DMs are retried, waiting longer each time.
+  Twice a day autodm rereads the last week of comments to catch any it missed.
+- Meta's limit in December 2026 was 750 of these DMs an hour. If Instagram ever says
+  that's too many, autodm waits, lowers its own limit, and slowly works back up.
+- Meta also limits how often your app can check comments.
   autodm reads the usage Meta reports. At 70% it checks every 5 minutes and skips public
   replies, and at 90% it waits 15 minutes. DMs are delayed, not skipped.
 - If your token leaks, click **Revoke tokens** on the System users page, make a new one,

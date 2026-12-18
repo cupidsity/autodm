@@ -15,11 +15,11 @@ Instagram provides them.
 ## What it keeps
 
 For each comment it handles, autodm saves the comment ID, the post ID, the
-commenter's account ID or username if available, whether a message was sent, and the
-time. This prevents sending the same person repeat messages. It does not save the
+commenter's account ID or username if available, the keyword they used, whether a
+message was sent, and the times. This prevents sending the same person repeat messages. It does not save the
 text of comments.
 
-This record is stored on the owner's own computer.
+This record is stored on the owner's own computer or private server.
 
 ## Sharing
 

@@ -42,7 +42,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = "v26.0"
 DAY = 86400
 REPLY_WINDOW = 7 * DAY - 600  # Meta allows 7 days; stop 10 minutes early
-MAX_ATTEMPTS = 5
+BATCH = 50  # DMs per pass, so new settings are picked up during a busy spell
+FULL_LOOK = 12 * 3600  # how often to reread a week of comments, to catch any missed
+# Meta says these can't work (a deleted comment, or someone who blocks DMs), so try
+# only twice. Any other error is retried until the 7 days run out.
+HOPELESS = {2534025, 2534022, 2534014}
 TOKEN_FILE = os.path.join(HERE, "token.txt")
 CONFIG_FILE = os.path.join(HERE, "config.json")
 DB_FILE = os.path.join(HERE, "history.db")
@@ -67,11 +71,16 @@ usage = {"percent": 0, "wait": 0}
 SLOW_DOWN = 70  # check less often and skip public replies, to save calls for DMs
 NEARLY_OUT = 90  # stop and wait
 
+state = {"more": False, "posts": 0, "told": 0}
 post_cache = {"key": None, "time": 0, "result": None}
 
 
 class Stop(Exception):
     """A problem the user has to fix before the script can continue."""
+
+
+class NoPermission(Stop):
+    """Instagram refused for lack of permission. Sometimes it's only one person."""
 
 
 class ApiError(Exception):
@@ -81,11 +90,11 @@ class ApiError(Exception):
 
     @property
     def rate_limited(self):
-        return self.status == 429 or self.code in (4, 17, 32, 613, 80002, 80006)
-
-    @property
-    def temporary(self):
-        return self.status is None or self.status >= 500 or self.code in (1, 2)
+        """Also goes by the wording, in case Meta changes its error numbers."""
+        return (self.status == 429 or self.code in (4, 9, 17, 32, 341, 368, 613)
+                or 80000 <= (self.code or 0) < 80100
+                or re.search(r"rate limit|too many|limit reached|temporarily blocked",
+                             str(self), re.IGNORECASE) is not None)
 
 
 def is_system(token):
@@ -153,8 +162,8 @@ def call(method, path, token, params=None, body=None, versioned=True):
         raise Stop("Instagram is blocking message access. In the Instagram app, go to "
                    "Settings > Messages and story replies, find 'Connected tools', and turn "
                    "on 'Allow access to messages'. Wait a minute, then try again.")
-    if error.code == 10 or (error.code and 200 <= error.code <= 299):
-        raise Stop(f"Your app is missing a permission. Instagram said: {error}\n{WAIT_HELP}")
+    if not error.rate_limited and (error.code == 10 or (error.code and 200 <= error.code <= 299)):
+        raise NoPermission(f"Your app is missing a permission. Instagram said: {error}\n{WAIT_HELP}")
     raise error
 
 
@@ -224,19 +233,20 @@ def comment_time(comment):
     return datetime.strptime(comment["timestamp"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
 
 
-def new_comments(token, db, post_id, cutoff):
-    """Newest first, stopping once a whole page is old or already handled."""
+def new_comments(token, db, post_id, cutoff, everything=False):
+    """Comments that aren't in the history yet, newest first. Stops at the first page
+    with nothing new, unless asked to look through everything since the cutoff."""
     found, after = [], None
-    for _ in range(100):
+    for _ in range(400):
         params = {"fields": "id,text,timestamp,username,from", "limit": 50}
         if after:
             params["after"] = after
         page = call("GET", f"{post_id}/comments", token, params)
-        fresh = [c for c in page.get("data", [])
-                 if comment_time(c) >= cutoff and not is_done(db, c["id"])]
+        recent = [c for c in page.get("data", []) if comment_time(c) >= cutoff]
+        fresh = [c for c in recent if not is_done(db, c["id"])]
         found += fresh
         after = page.get("paging", {}).get("cursors", {}).get("after")
-        if not fresh or not after:
+        if not after or not (recent if everything else fresh):
             break
     return found
 
@@ -252,6 +262,12 @@ def open_db():
     for column in ("username", "message"):  # added later, so older files need them
         if column not in have:
             db.execute(f"ALTER TABLE comments ADD COLUMN {column} TEXT DEFAULT ''")
+    if "keyword" not in have:
+        # The waiting list. The comment's own text is never saved, only the keyword.
+        for column in ("keyword TEXT DEFAULT ''", "code TEXT DEFAULT ''",
+                       "created REAL DEFAULT 0", "due REAL DEFAULT 0"):
+            db.execute(f"ALTER TABLE comments ADD COLUMN {column}")
+        db.execute("DELETE FROM comments WHERE status='retry'")  # will be found again
     db.execute("CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT)")
     db.commit()
     return db
@@ -268,8 +284,12 @@ def set_info(db, key, value):
 
 
 def is_done(db, comment_id):
-    return db.execute("SELECT 1 FROM comments WHERE id=? AND status!='retry'",
-                      (comment_id,)).fetchone() is not None
+    return db.execute("SELECT 1 FROM comments WHERE id=?", (comment_id,)).fetchone() is not None
+
+
+def waiting(db):
+    return db.execute("SELECT COUNT(*) FROM comments WHERE status IN ('pending','retry')"
+                      ).fetchone()[0]
 
 
 def record(db, comment, post_id, status, message=""):
@@ -281,6 +301,11 @@ def record(db, comment, post_id, status, message=""):
             attempts=attempts+1, time=excluded.time, message=excluded.message""",
                    (comment["id"], post_id, person_of(comment), status, time.time(),
                     username_of(comment), fingerprint(message)))
+
+
+def set_status(db, comment_id, status, due=0):
+    with db:
+        db.execute("UPDATE comments SET status=?, due=? WHERE id=?", (status, due, comment_id))
 
 
 def attempts(db, comment_id):
@@ -375,15 +400,20 @@ def watched_posts(token, user_id, config):
     return result
 
 
-def find_rule(rules, text, code):
-    """Whole-word match, ignoring case. Rules for a specific post win."""
+def find_match(rules, text, code):
+    """Whole-word match, ignoring case. Rules for a specific post win.
+    Returns the rule and the keyword that matched."""
     for rule in sorted(rules, key=lambda r: not r.get("post")):
         if rule.get("post") and shortcode(rule["post"]) != code:
             continue
         for word in filter(None, rule["keywords"]):
             if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text or "", re.IGNORECASE):
-                return rule
-    return None
+                return rule, word
+    return None, ""
+
+
+def find_rule(rules, text, code):
+    return find_match(rules, text, code)[0]
 
 
 def save_token(db, token):
@@ -413,52 +443,134 @@ def load_token(db):
 
 # ---------- main work ----------
 
-def check_once(db, config, send=True, limit=None):
-    """One pass over your posts. Returns how many DMs were sent (or would be)."""
-    token = load_token(db)
+def look_for_comments(db, token, config, save=True):
+    """Put everyone who commented a keyword on the waiting list. A post's comments are
+    saved together, so stopping halfway can't leave any out."""
     user_id, username = get_info(db, "user_id"), get_info(db, "username")
     cutoff = max(float(get_info(db, "started")), time.time() - REPLY_WINDOW)
-    rules = config["rules"]
+    everything = time.time() - float(get_info(db, "full_look") or 0) > FULL_LOOK
     posts, missing = watched_posts(token, user_id, config)
+    state["posts"] = len(posts)
     for code in missing:
         log(f"Couldn't find post {code} on your account. Check its link in config.json.")
-    count, planned = 0, set()
+    found, complete = [], True
     for post in posts:
         try:
-            comments = new_comments(token, db, post["id"], cutoff)
-        except ApiError as e:
-            if not e.rate_limited:
-                post_cache["key"] = None  # it may have been deleted, so look again
+            comments = new_comments(token, db, post["id"], cutoff, everything)
+        except (ApiError, NoPermission) as e:
+            if getattr(e, "rate_limited", False) or not sent_since(db, 0):
+                raise
+            post_cache["key"] = None  # it may have been deleted, so look again
+            complete = False
+            log(f"Couldn't read the comments on {post['code']}, will try again: {e}")
+            continue
+        rows = []
+        for c in reversed(comments):
+            rule, word = find_match(config["rules"], c.get("text"), post["code"])
+            mine = person_of(c) == user_id or name_of(c) == f"@{username.lower()}"
+            rows.append((c["id"], post["id"], person_of(c),
+                         "pending" if rule and not mine else "skipped", time.time(),
+                         username_of(c), word, post["code"], comment_time(c)))
+        if save:
+            with db:
+                db.executemany("""INSERT OR IGNORE INTO comments
+                    (id, post, person, status, time, username, keyword, code, created)
+                    VALUES (?,?,?,?,?,?,?,?,?)""", rows)
+        found += [row for row in rows if row[3] == "pending"]
+    if save and everything and complete:
+        set_info(db, "full_look", time.time())
+    return found
+
+
+def allowed_per_hour(db, config):
+    """Your own limit, or less for a while if Instagram said that was too many."""
+    most = int(config.get("max_dms_per_hour", 500))
+    learned, when = get_info(db, "learned_limit"), get_info(db, "learned_at")
+    if not learned:
+        return most
+    hours = (time.time() - float(when)) / 3600
+    return int(min(most, float(learned) * 1.25 ** min(hours, 100)))
+
+
+def check_once(db, config, send=True, limit=None):
+    """Look for new comments, then work through the waiting list, oldest first.
+    Returns how many DMs were sent (or would be)."""
+    token, user_id = load_token(db), get_info(db, "user_id")
+    state["more"], slowed, found = False, None, []
+    try:
+        found = look_for_comments(db, token, config, save=send)
+    except ApiError as e:  # DMs have a separate limit, so keep sending those
+        if not send or not waiting(db):
             raise
-        for comment in reversed(comments):
-            person, who = person_of(comment), name_of(comment)
-            rule = find_rule(rules, comment.get("text"), post["code"])
-            mine = person == user_id or who == f"@{username.lower()}"
-            skip = (rule is None or mine
-                    or already_messaged(db, post["id"], comment, rule["message"])
-                    or not planned.isdisjoint(plan_keys(comment, post["id"], rule)))
-            if skip:
-                if send:
-                    record(db, comment, post["id"], "skipped")
-                continue
-            if not send:
-                log(f'Would DM {who}, who commented "{comment.get("text")}"')
-                count += 1
-                planned |= plan_keys(comment, post["id"], rule)
-                continue
-            if sent_since(db, time.time() - 3600) >= int(config.get("max_dms_per_hour", 200)):
-                log("Reached your hourly limit. The rest will go out later.")
-                return count
-            if usage["percent"] >= NEARLY_OUT:
-                return count
-            if deliver(db, token, user_id, comment, post["id"], rule["message"].strip()):
-                count += 1
-                log(f"Sent a DM to {who}")
-                reply_publicly(token, comment)
-                time.sleep(float(config.get("seconds_between_dms", 2)))
-            if limit and count >= limit:
-                return count
+        slowed = e
+    queue = db.execute("""SELECT id, post, person, username, keyword, code, created
+        FROM comments WHERE status IN ('pending','retry') AND due<=? ORDER BY created""",
+                       (time.time(),)).fetchall()
+    if not send:
+        queue = sorted(queue + [(r[0], r[1], r[2], r[5], r[6], r[7], r[8]) for r in found],
+                       key=lambda row: row[6])
+    count, failures, planned = 0, 0, set()
+    for comment_id, post_id, person, username, word, code, created in queue:
+        comment = {"id": comment_id, "username": username, "from": {"id": person}}
+        if created < time.time() - REPLY_WINDOW:
+            if send:
+                set_status(db, comment_id, "expired")
+                log(f"Ran out of time to DM {name_of(comment)}. Meta only allows 7 days.")
+            continue
+        rule = find_rule(config["rules"], word, code)
+        if rule is None:  # paused or removed, so keep them waiting in case it's back
+            continue
+        if already_messaged(db, post_id, comment, rule["message"]) or not planned.isdisjoint(
+                plan_keys(comment, post_id, rule)):
+            if send:
+                set_status(db, comment_id, "skipped")
+            continue
+        if not send:
+            log(f'Would DM {name_of(comment)}, who commented "{word}"')
+            count += 1
+            planned |= plan_keys(comment, post_id, rule)
+            continue
+        most = allowed_per_hour(db, config)
+        if sent_since(db, time.time() - 3600) >= most:
+            if time.time() - state["told"] > 1800:
+                state["told"] = time.time()
+                log(f"Sent {most} DMs in the last hour, which is the limit for now. "
+                    f"{waiting(db)} waiting. They'll all go out later.")
+            break
+        if usage["percent"] >= NEARLY_OUT:
+            break
+        if count >= BATCH:
+            state["more"] = True
+            break
+        if deliver(db, token, user_id, comment, post_id, rule["message"].strip()):
+            count, failures = count + 1, 0
+            log(f"Sent a DM to {name_of(comment)}")
+            reply_publicly(token, comment)
+            time.sleep(float(config.get("seconds_between_dms", 2)))
+        else:
+            failures += 1
+            if failures == 5:
+                log("Five DMs in a row failed, so taking a break. Nobody is skipped.")
+                break
+        if limit and count >= limit:
+            break
+    if slowed:
+        raise slowed
     return count
+
+
+def waiting_comments(token, db, post_id):
+    """Comments on the waiting list, fetched again because their text isn't saved."""
+    rows = db.execute("SELECT id FROM comments WHERE post=? AND status IN "
+                      "('pending','retry','failed')", (post_id,)).fetchall()
+    found = []
+    for (comment_id,) in rows[:50]:
+        try:
+            found.append(call("GET", comment_id, token,
+                              {"fields": "id,text,timestamp,username,from"}))
+        except ApiError:
+            continue
+    return [c for c in found if c.get("text") and c.get("timestamp")]
 
 
 def send_to(db, config, text):
@@ -470,7 +582,8 @@ def send_to(db, config, text):
     posts, _ = watched_posts(token, user_id, config)
     matches = []
     for post in posts:
-        for c in new_comments(token, db, post["id"], time.time() - REPLY_WINDOW):
+        for c in new_comments(token, db, post["id"], time.time() - REPLY_WINDOW, True) + [
+                c for c in waiting_comments(token, db, post["id"])]:
             rule = find_rule(rules, c.get("text"), post["code"])
             if rule and text.strip().casefold() in c["text"].casefold():
                 matches.append((post, c, rule))
@@ -516,6 +629,7 @@ def check_token(db):
         return 1
     for name in needed:
         print(f"  {'yes' if name in granted else 'NO '}  {name}")
+    print(f"{waiting(db)} people are waiting for a DM.")
     print(f"Meta says you've used {usage['percent']:.0f}% of your hourly limit.")
     if set(needed) <= granted:
         print("The token has everything. If DMs still fail, the limit is on the app itself.")
@@ -523,6 +637,10 @@ def check_token(db):
     print("The token is missing something. Generate a new one with every box above ticked, "
           "then run setup again.")
     return 1
+
+
+def status_of(db, comment_id):
+    return db.execute("SELECT status FROM comments WHERE id=?", (comment_id,)).fetchone()[0]
 
 
 def explain(db, config):
@@ -549,7 +667,10 @@ def explain(db, config):
             if person_of(c) == user_id or name_of(c) == f"@{username.lower()}":
                 why = "skipped, it's your own account"
             elif is_done(db, c["id"]):
-                why = "skipped, already handled"
+                why = {"sent": "got the DM", "pending": "waiting for a DM",
+                       "retry": "DM failed, will try again", "failed": "can't get a DM",
+                       "expired": "over 7 days old"}.get(status_of(db, c["id"]),
+                                                         "skipped, already handled")
             elif comment_time(c) < cutoff:
                 why = "skipped, posted before setup or over 7 days ago"
             elif not rule:
@@ -566,14 +687,31 @@ def deliver(db, token, user_id, comment, post_id, message):
     try:
         call("POST", f"{user_id}/messages", token,
              body={"recipient": {"comment_id": comment["id"]}, "message": {"text": message}})
-    except ApiError as e:
-        if e.rate_limited:
+    except (ApiError, NoPermission) as e:
+        if getattr(e, "rate_limited", False):
+            # Meta's real limit is lower than expected, so aim under it from now on
+            lately = sent_since(db, time.time() - 3600)
+            set_info(db, "learned_limit", max(20, int(lately * 0.8)))
+            set_info(db, "learned_at", time.time())
             raise
-        if e.subcode == 2534001 and not sent_since(db, 0):
+        worked_before = sent_since(db, 0)
+        if isinstance(e, NoPermission) and not worked_before:
+            raise
+        subcode = getattr(e, "subcode", None)
+        if subcode == 2534001 and not worked_before:
             raise Stop(ACCESS_HELP)
-        retry = e.temporary and attempts(db, comment["id"]) + 1 < MAX_ATTEMPTS
-        record(db, comment, post_id, "retry" if retry else "failed")
-        log(f"DM to {name_of(comment)} failed{', will retry' if retry else ''}: {e}")
+        if subcode == 2534023:  # it went out earlier, but the answer got lost
+            record(db, comment, post_id, "sent", message)
+            return True
+        tries = attempts(db, comment["id"]) + 1
+        hopeless = subcode in HOPELESS and tries >= 2
+        record(db, comment, post_id, "failed" if hopeless else "retry")
+        wait = min(6 * 3600, 300 * 2 ** min(tries - 1, 10))
+        if not hopeless:
+            set_status(db, comment["id"], "retry", time.time() + wait)
+        reason = str(e).split("\n")[0]
+        log(f"DM to {name_of(comment)} failed, " + ("giving up" if hopeless else
+            f"trying again in {wait // 60} minutes") + f": {reason}")
         return False
     record(db, comment, post_id, "sent", message)
     return True
@@ -625,7 +763,7 @@ def is_valid_update():
 
 def run(db):
     log(f"Watching comments on @{get_info(db, 'username')}. Press Ctrl+C to stop.")
-    problem, pace = None, None
+    problem, pace, strikes = None, None, 0
     started_with = os.path.getmtime(__file__)
     while True:
         if os.environ.get("INVOCATION_ID") and os.path.getmtime(__file__) != started_with:
@@ -648,10 +786,18 @@ def run(db):
         pause = int(config.get("check_every_seconds", 180))
         try:
             check_once(db, config)
+            strikes = 0
+            if state["more"]:
+                pause = 10
+            elif state["posts"] > 5:  # each post costs a call, so look less often
+                pause = max(pause, 300)
         except ApiError as e:
             if e.rate_limited:
-                pause = max(900, min(usage["wait"], 60) * 60)
-                log(f"Instagram asked us to slow down. Waiting {pause / 60:.0f} minutes.")
+                # 15 minutes, then 30, 60 and 120 if it keeps happening
+                strikes = min(strikes + 1, 4)
+                pause = max(900 * 2 ** (strikes - 1), min(usage["wait"], 240) * 60)
+                log(f"Instagram asked us to slow down. Waiting {pause / 60:.0f} minutes. "
+                    f"{waiting(db)} people are on the waiting list.")
                 time.sleep(pause)
                 continue
             log(f"Will try again shortly: {e}")
