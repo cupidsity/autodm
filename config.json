@@ -12,7 +12,7 @@
   "check_every_seconds": 180,
   "max_dms_per_hour": 750,
   "seconds_between_dms": 2,
-  "catch_up": "count",
+  "catch_up": "send",
   "catch_up_skip": [
     "3fbf810b9cc3073182433cca4b835dc4af3356d2be6ae21180dd43ee17161976",
     "adb6b7a38bf799a88222f916544051f5bf3790b1d4969788c485b91c525c5c80",
