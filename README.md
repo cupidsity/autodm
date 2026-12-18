@@ -99,7 +99,7 @@ Edit `config.json` and replace the example with your own:
     }
   ],
   "recent_posts": 10,
-  "check_every_seconds": 60,
+  "check_every_seconds": 180,
   "max_dms_per_hour": 200,
   "seconds_between_dms": 2
 }
@@ -110,6 +110,8 @@ Edit `config.json` and replace the example with your own:
 - **Several posts** can use the same keyword. Add one rule per post.
 - **Public replies** like "sent! ♡" are the same for every post. Change the list called
   `PUBLIC_REPLIES` at the top of `autodm.py`, or empty it to turn them off.
+- **`check_every_seconds`** is how often it looks for comments. Checking less often leaves
+  more of your hourly limit for DMs. Each post uses one request per check.
 - Keywords ignore capitals and only match whole words: "LINK pls" works, "linked" doesn't.
 
 ## Part 4: Test it
@@ -253,7 +255,7 @@ everyone out.
 - If autodm was off, it catches up on comments from the last 7 days.
 - Don't run two copies at the same time.
 - Meta limits how many requests your app can make each hour, and checking comments counts.
-  autodm reads the usage Meta reports. At 70% it checks every 3 minutes and skips public
+  autodm reads the usage Meta reports. At 70% it checks every 5 minutes and skips public
   replies, and at 90% it waits 15 minutes. DMs are delayed, not skipped.
 - If your token leaks, click **Revoke tokens** on the System users page, make a new one,
   and run `setup` again.

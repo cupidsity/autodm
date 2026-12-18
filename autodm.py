@@ -349,7 +349,7 @@ def load_config():
             raise Stop(f"Rule {n}'s message is too long. Instagram allows 1000 bytes.")
         if rule.get("post") and not shortcode(rule["post"]):
             raise Stop(f"Rule {n}'s post should be a full Instagram post link.")
-    if int(config.get("check_every_seconds", 60)) < 15:
+    if int(config.get("check_every_seconds", 180)) < 15:
         raise Stop("check_every_seconds must be 15 or more.")
     config["rules"] = [rule for rule in rules if not rule.get("paused")]
     return config
@@ -645,7 +645,7 @@ def run(db):
             problem = str(e)
             time.sleep(pause)
             continue
-        pause = int(config.get("check_every_seconds", 60))
+        pause = int(config.get("check_every_seconds", 180))
         try:
             check_once(db, config)
         except ApiError as e:
@@ -658,11 +658,11 @@ def run(db):
         percent = usage["percent"]
         now_pace = "wait" if percent >= NEARLY_OUT else "slow" if percent >= SLOW_DOWN else "normal"
         if now_pace != "normal":
-            pause = max(pause, 900 if now_pace == "wait" else 180)
+            pause = max(pause, 900 if now_pace == "wait" else 300)
         if now_pace != (pace or "normal"):
             log(f"Using {percent:.0f}% of Instagram's hourly limit. " + {
                 "wait": "Waiting 15 minutes. Nobody will be skipped.",
-                "slow": "Checking every 3 minutes and skipping public replies for now.",
+                "slow": "Checking every 5 minutes and skipping public replies for now.",
                 "normal": "Back to normal speed."}[now_pace])
         pace = now_pace
         time.sleep(pause)

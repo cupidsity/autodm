@@ -62,7 +62,7 @@ async function save(next, done) {
   try {
     ({ rules, sha } = await api("posts", "PUT", { rules: next, sha }));
     render();
-    toast(`${done} Your server picks it up in about 2 minutes.`);
+    toast(`${done} Your server picks it up within 5 minutes.`);
   } catch (error) {
     if (error.status === 401) show(false);
     throw error;
