@@ -42,6 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = "v26.0"
 DAY = 86400
 REPLY_WINDOW = 7 * DAY - 600  # Meta allows 7 days; stop 10 minutes early
+META_MAX = 750  # DMs to commenters per hour that Meta's docs allow (December 2026)
 BATCH = 50  # DMs per pass, so new settings are picked up during a busy spell
 FULL_LOOK = 12 * 3600  # how often to reread a week of comments, to catch any missed
 # Meta says these can't work (a deleted comment, or someone who blocks DMs), so try
@@ -508,7 +509,7 @@ def look_for_comments(db, token, config, save=True):
 
 def allowed_per_hour(db, config):
     """Your own limit, or less for a while if Instagram said that was too many."""
-    most = int(config.get("max_dms_per_hour", 500))
+    most = min(int(config.get("max_dms_per_hour", META_MAX)), META_MAX)
     learned, when = get_info(db, "learned_limit"), get_info(db, "learned_at")
     if not learned:
         return most

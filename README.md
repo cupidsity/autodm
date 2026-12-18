@@ -100,7 +100,7 @@ Edit `config.json` and replace the example with your own:
   ],
   "recent_posts": 10,
   "check_every_seconds": 180,
-  "max_dms_per_hour": 500,
+  "max_dms_per_hour": 750,
   "seconds_between_dms": 2
 }
 ```
@@ -259,7 +259,8 @@ everyone out.
   Twice a day autodm rereads the last week of comments to catch any it missed.
 - Meta's docs say 750 of these DMs an hour (December 2026), but Meta also counted them
   toward the app's general limit, which starts at 200 an hour. autodm reads the real
-  figure and waits when it's nearly used up. If Instagram ever says
+  figure and waits at 90%. It never sends more than 750 an hour, even if
+  `max_dms_per_hour` is set higher. If Instagram ever says
   that's too many, autodm waits, lowers its own limit, and slowly works back up.
 - Meta also limits how often your app can check comments.
   At 70% of that limit it checks every 5 minutes and skips public replies, and at 90% it
