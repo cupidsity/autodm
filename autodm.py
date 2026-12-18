@@ -19,6 +19,7 @@ import os
 import random
 import re
 import sqlite3
+import subprocess
 import sys
 import time
 import urllib.error
@@ -867,12 +868,31 @@ def is_valid_update():
         return False
 
 
+def follow_rewritten_history():
+    """A normal pull stops working if commits on GitHub were edited or squashed. Match
+    GitHub again, but only if nothing was changed on the server itself."""
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=HERE, capture_output=True, text=True, timeout=60)
+    try:
+        if git("merge-base", "--is-ancestor", "HEAD", "@{u}").returncode != 1:
+            return
+        head, seen = git("rev-parse", "HEAD").stdout.strip(), git("reflog", "show", "@{u}", "--format=%H")
+        if head not in seen.stdout.split() or git("diff", "--quiet", "HEAD").returncode:
+            return
+        if git("reset", "--hard", "--quiet", "@{u}").returncode == 0:
+            log("Caught up with the edited history on GitHub.")
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def run(db):
     log(f"Watching comments on @{get_info(db, 'username')}. Press Ctrl+C to stop.")
     problem, pace, strikes = None, None, 0
     reported, reported_at = None, 0
     started_with = os.path.getmtime(__file__)
     while True:
+        if os.environ.get("INVOCATION_ID"):
+            follow_rewritten_history()
         if os.environ.get("INVOCATION_ID") and os.path.getmtime(__file__) != started_with:
             started_with = os.path.getmtime(__file__)
             if is_valid_update():  # on the server, switch to new code by itself
