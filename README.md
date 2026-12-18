@@ -262,6 +262,8 @@ everyone out.
   figure and waits at 90%. It never sends more than 750 an hour, even if
   `max_dms_per_hour` is set higher. If Instagram ever says
   that's too many, autodm waits, lowers its own limit, and slowly works back up.
+- To see what your real limit looks like, run `python3 autodm.py limit` after a busy post.
+  It compares how many DMs went out in an hour with the usage Meta reported.
 - Meta also limits how often your app can check comments.
   At 70% of that limit it checks every 5 minutes and skips public replies, and at 90% it
   waits 15 minutes.

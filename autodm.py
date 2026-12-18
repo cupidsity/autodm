@@ -9,6 +9,7 @@ Uses Meta's official Instagram API. Needs Python 3.9+ and nothing else.
   python3 autodm.py test      send ONE real DM (and public reply) and report what happened
   python3 autodm.py send "some text"
                               DM the one comment from the last 7 days with that text
+  python3 autodm.py limit     show what Instagram's real hourly DM limit looks like so far
   python3 autodm.py run       keep running and send DMs (Ctrl+C to stop)
 """
 import getpass
@@ -70,11 +71,12 @@ Check that the commenter didn't delete the chat.""" + WAIT_HELP
 # frees up in minutes. Meta reports both along with its replies.
 usage = {"percent": 0, "wait": 0}
 used = {}  # the same, per kind of request, because DMs have a limit of their own
+calls_used = {}  # only the share of calls, without the time they took
 usage_kinds = {}  # which of Meta's limits each request counted toward
 SLOW_DOWN = 70  # check less often and skip public replies, to save calls for DMs
 NEARLY_OUT = 90  # stop and wait
 
-state = {"more": False, "posts": 0, "told": 0}
+state = {"more": False, "posts": 0, "told": 0, "limit_told": 0}
 post_cache = {"key": None, "time": 0, "result": None}
 
 
@@ -113,7 +115,7 @@ def log(text):
 # ---------- Instagram API ----------
 
 def read_usage(headers, what=""):
-    percents, waits = [], [0]
+    percents, waits, calls = [], [0], []
     for name in ("X-App-Usage", "X-Business-Use-Case-Usage"):
         try:
             data = json.loads(headers.get(name) or "{}")
@@ -121,6 +123,8 @@ def read_usage(headers, what=""):
             for group in groups:
                 percents += [float(group[k]) for k in
                              ("call_count", "total_time", "total_cputime") if k in group]
+                if "call_count" in group:
+                    calls.append(float(group["call_count"]))
                 waits.append(float(group.get("estimated_time_to_regain_access") or 0))
         except (ValueError, TypeError, AttributeError, KeyError):
             continue
@@ -134,6 +138,7 @@ def read_usage(headers, what=""):
         pass
     if what:
         usage_kinds[what] = ", ".join(kinds) or "not reported"
+    calls_used[what] = max(calls, default=None)
     if percents:
         usage["percent"], usage["wait"] = max(percents), max(waits)
         if what:
@@ -293,6 +298,9 @@ def open_db():
                        "created REAL DEFAULT 0", "due REAL DEFAULT 0"):
             db.execute(f"ALTER TABLE comments ADD COLUMN {column}")
         db.execute("DELETE FROM comments WHERE status='retry'")  # will be found again
+    # What Meta said about the DM limit, next to how many DMs went out in that hour
+    db.execute("""CREATE TABLE IF NOT EXISTS dm_usage (
+        time REAL, sent INTEGER, percent REAL, refused INTEGER)""")
     db.execute("CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT)")
     db.commit()
     return db
@@ -357,6 +365,48 @@ def plan_keys(comment, post_id, rule):
 def sent_since(db, when):
     return db.execute("SELECT COUNT(*) FROM comments WHERE status='sent' AND time>?",
                       (when,)).fetchone()[0]
+
+
+def note_dm_usage(db, refused=False):
+    """Save Meta's figure after each DM, to work out the real limit."""
+    percent = calls_used.get("sending DMs")
+    if percent is None and not refused:
+        return
+    sent = sent_since(db, time.time() - 3600)
+    with db:
+        db.execute("INSERT INTO dm_usage VALUES (?,?,?,?)",
+                   (time.time(), sent, percent, int(refused)))
+        db.execute("DELETE FROM dm_usage WHERE time<?", (time.time() - 30 * DAY,))
+    if refused or (sent >= 20 and time.time() - state["limit_told"] > 3600):
+        state["limit_told"] = time.time()
+        log(describe_limit(db))
+
+
+def describe_limit(db):
+    """The best guess at the real hourly DM limit, from the last 30 days."""
+    parts = []
+    refused = db.execute("""SELECT sent FROM dm_usage WHERE refused=1
+        ORDER BY time DESC LIMIT 1""").fetchone()
+    if refused:
+        parts.append(f"Meta last said stop after {refused[0]} DMs in an hour.")
+    best = db.execute("""SELECT sent, percent FROM dm_usage WHERE refused=0
+        ORDER BY percent DESC, sent DESC LIMIT 1""").fetchone()
+    if not best:
+        parts.append("No usage figures from Meta yet.")
+    else:
+        sent, percent = best
+        seen = f"{sent} DMs in an hour used {percent:.0f}%"
+        if percent >= 5:  # Meta rounds, so the answer is a range
+            low, high = 100 * sent / (percent + 1), 100 * sent / max(percent - 1, 1)
+            parts.append(f"{seen}, so the limit looks like {low:.0f} to {high:.0f} an hour.")
+        elif sent >= 50:
+            parts.append(f"{seen}, so the limit Meta reports is well above 750 or doesn't "
+                         "count DMs." if percent < 1 else
+                         f"{seen}, so the limit looks like more than "
+                         f"{100 * sent / (percent + 1):.0f} an hour.")
+        else:
+            parts.append(f"{seen}. That's too few to tell yet.")
+    return "Real DM limit: " + " ".join(parts)
 
 
 def person_of(comment):
@@ -722,6 +772,7 @@ def deliver(db, token, user_id, comment, post_id, message):
             lately = sent_since(db, time.time() - 3600)
             set_info(db, "learned_limit", max(20, int(lately * 0.8)))
             set_info(db, "learned_at", time.time())
+            note_dm_usage(db, refused=True)
             raise
         worked_before = sent_since(db, 0)
         if isinstance(e, NoPermission) and not worked_before:
@@ -743,6 +794,7 @@ def deliver(db, token, user_id, comment, post_id, message):
             f"trying again in {wait // 60} minutes") + f": {reason}")
         return False
     record(db, comment, post_id, "sent", message)
+    note_dm_usage(db)
     return True
 
 
@@ -851,7 +903,7 @@ def run(db):
 
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else ""
-    if (command not in ("setup", "check", "preview", "test", "run", "send")
+    if (command not in ("setup", "check", "preview", "test", "run", "send", "limit")
             or len(sys.argv) != (3 if command == "send" else 2)):
         print(__doc__)
         return 1
@@ -862,6 +914,9 @@ def main():
             return 0
         if command == "check":
             return check_token(db)
+        if command == "limit":
+            print(describe_limit(db))
+            return 0
         config = load_config()
         if not get_info(db, "started"):
             raise Stop("Run this first: python3 autodm.py setup")
