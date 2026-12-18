@@ -112,6 +112,9 @@ Edit `config.json` and replace the example with your own:
   `PUBLIC_REPLIES` at the top of `autodm.py`, or empty it to turn them off.
 - **`check_every_seconds`** is how often it looks for comments. Checking less often leaves
   more room for other requests. With more than 5 posts it checks every 5 minutes.
+- **`max_dms_per_hour`** can stay at 750, the most autodm will send. Your real limit may be
+  lower, and autodm slows down by itself when you get close to it. See
+  [How many DMs you can send](#how-many-dms-you-can-send).
 - Keywords ignore capitals and only match whole words: "LINK pls" works, "linked" doesn't.
 
 ## Part 4: Test it
@@ -137,6 +140,20 @@ python3 autodm.py run
 Just published or made a new token? DMs may fail for a while. On the original setup they
 failed with error #10, then worked about half an hour later with the same token.
 
+### Answer people who commented before setup (optional)
+
+autodm only answers comments made after `setup`. To also DM people who commented your
+keyword in the last 7 days:
+
+1. Add `"catch_up": "count",` to `config.json`, on its own line above `"recent_posts"`.
+   While `run` is on (or on your server, after you push), the log shows how many people
+   there are and their usernames. These people aren't sent anything yet.
+2. Check the names. If you already sent someone the link by hand, autodm can't tell, so
+   they'd get it again.
+3. Change `"count"` to `"send"`. They get their DMs within a few minutes, oldest first.
+   To leave out the public replies, add `"catch_up_replies": false,` too.
+4. Once they're sent, delete those lines.
+
 | Command | What it does |
 | --- | --- |
 | `setup` | Saves your token and checks the connection |
@@ -144,6 +161,7 @@ failed with error #10, then worked about half an hour later with the same token.
 | `preview` | Shows recent comments and why each would or wouldn't get a DM |
 | `test` | Sends one real DM and public reply |
 | `send "text"` | Answers the one recent comment containing that text, after you confirm |
+| `limit` | Shows what your real hourly DM limit looks like so far |
 | `run` | Keeps running until you press Ctrl+C |
 
 ## Part 5: Keep it running for free (optional)
@@ -169,7 +187,10 @@ gcloud compute instances create autodm --zone=us-central1-a --machine-type=e2-mi
 gcloud compute ssh autodm --zone=us-central1-a
 ```
 
-6. On the server, install and start autodm:
+6. **If autodm is running on your own computer, stop it now with Ctrl+C.** Two copies keep
+   separate histories, so people could get two DMs. The server also won't know who your
+   computer already DMed, so they could get one more if they comment again.
+7. On the server, install and start autodm:
 
 ```
 sudo apt-get update && sudo apt-get install -y git python3
@@ -181,7 +202,8 @@ bash cloud-setup.sh
 Paste your token **once** when it asks, then press Enter. Nothing shows as you paste. If
 you paste again after it finishes, your token ends up on screen.
 
-7. When it says **autodm is set up**, stop the copy on your own computer with Ctrl+C.
+8. When it says **autodm is set up**, you can close Cloud Shell and turn off your computer.
+   From now on, don't use `run` on your own computer.
 
 **To change posts or messages,** push your new `config.json`, or use the dashboard in
 Part 6. The server checks GitHub every minute and picks up changes by itself.
@@ -223,6 +245,10 @@ and your server picks that up. It never sees your Instagram token.
 
 4. Click **Deploy**, open the site and log in.
 
+5. **Pick a simpler address** if you like. In the project, open **Settings > Domains**, click
+   **Add Existing**, and type a name like `my-autodm.vercel.app`. It's free if nobody has
+   taken it, and the old address keeps working.
+
 If you change a variable later, redeploy for it to take effect. Changing the password logs
 everyone out.
 
@@ -240,10 +266,32 @@ everyone out.
 | `Access token is invalid or expired` | Copy the whole token again. The app secret and app ID won't work |
 | Names show as "someone" | Same fixes as #10. Don't use `run` until names appear, or people may get two DMs |
 | Your comment isn't in `preview` | Check that it isn't hidden on the post. It must be newer than `setup` |
+| People get two DMs | Two copies are running. Stop the one on your computer |
+| The server didn't pick up a change | Wait a few minutes. It retries GitHub every minute, then uses it at the next check |
 | "this person already got the DM" | Test with another account. Each person only gets it once |
 | **Publish** is greyed out or the privacy link is invalid | The privacy page must be public. Open it in a private window to check |
 | "Users that haven't registered their developer accounts" | Close it. You don't need to add anyone under App roles |
 | `Found 2 matching comments` when using `send` | Use more of the comment's text, including emoji |
+
+## How many DMs you can send
+
+**Plan for about 200 an hour.** Meta's docs say 750 (December 2026), but on the original
+account, 18 DMs used 7% of the app's general limit, which works out to roughly 200 to 300.
+Yours could differ. To check, run `python3 autodm.py limit` after a busy hour, on the
+computer or server where autodm is running.
+
+You don't need to change any settings for this:
+
+- autodm pauses DMs when Meta says 90% of the limit is used, and continues as it frees up.
+- If Meta says it's too many, autodm waits, lowers its own limit, and slowly works back up.
+- Everyone stays on the waiting list, oldest first, for up to 7 days. At 200 an hour, 1,000
+  people take 5 to 6 hours.
+
+Expecting a big post? Put the link in your bio or a pinned comment too, so people don't
+have to wait for the DM.
+
+Checking comments has a separate limit. At 70% of it, autodm checks every 5 minutes and
+skips public replies, and at 90% it waits 15 minutes.
 
 ## Good to know
 
@@ -251,28 +299,16 @@ everyone out.
 - Each person gets one DM per post, however many times they comment, and never gets the
   same message twice. Repeat comments are skipped without using up your rate limit.
 - People who don't follow you get the DM in their **Message Requests**.
-- Only comments made after `setup` are answered. Use `send` for one older comment. For all
-  of them from the last 7 days, add `"catch_up": "count"` to `config.json` to see who they
-  are in the log, then change it to `"send"`. Add `"catch_up_replies": false` to leave out
-  the public replies.
+- Only comments made after `setup` are answered. Use `send` for one older comment, or the
+  catch-up in Part 4 for all of them.
 - If autodm was off, it catches up on comments from the last 7 days.
 - Don't run two copies at the same time.
+- Nothing alerts you if autodm stops working, so check the log now and then.
 - Everyone who comments goes on a waiting list, oldest first, and stays there until they
   get the DM or Meta's 7 days run out. Failed DMs are retried, waiting longer each time.
   Twice a day autodm rereads the last week of comments to catch any it missed.
-- Meta's docs say 750 of these DMs an hour (December 2026), but Meta also counted them
-  toward the app's general limit, which starts at 200 an hour. autodm reads the real
-  figure and waits at 90%. It never sends more than 750 an hour, even if
-  `max_dms_per_hour` is set higher. If Instagram ever says
-  that's too many, autodm waits, lowers its own limit, and slowly works back up.
-- To see what your real limit looks like, run `python3 autodm.py limit` after a busy post.
-  It compares how many DMs went out in an hour with the usage Meta reported.
-- Meta also limits how often your app can check comments.
-  At 70% of that limit it checks every 5 minutes and skips public replies, and at 90% it
-  waits 15 minutes.
 - If your token leaks, click **Revoke tokens** on the System users page, make a new one,
   and run `setup` again.
 - `token.txt` and `history.db` are kept out of Git. Never upload them.
 
-Not affiliated with Meta or Instagram. Released under the [MIT License](LICENSE), except
-the pixel cat and the rainyhearts font in `web/public`, which belong to their creators.
+Not affiliated with Meta or Instagram. Released under the [MIT License](LICENSE).
