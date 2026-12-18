@@ -68,6 +68,7 @@ Check that the commenter didn't delete the chat.""" + WAIT_HELP
 # How much of Meta's hourly limit is used, from 0 to 100, and how long until it
 # frees up in minutes. Meta reports both along with its replies.
 usage = {"percent": 0, "wait": 0}
+usage_kinds = {}  # which of Meta's limits each request counted toward
 SLOW_DOWN = 70  # check less often and skip public replies, to save calls for DMs
 NEARLY_OUT = 90  # stop and wait
 
@@ -109,7 +110,7 @@ def log(text):
 
 # ---------- Instagram API ----------
 
-def read_usage(headers):
+def read_usage(headers, what=""):
     percents, waits = [], [0]
     for name in ("X-App-Usage", "X-Business-Use-Case-Usage"):
         try:
@@ -121,6 +122,16 @@ def read_usage(headers):
                 waits.append(float(group.get("estimated_time_to_regain_access") or 0))
         except (ValueError, TypeError, AttributeError, KeyError):
             continue
+    kinds = []
+    try:
+        if headers.get("X-App-Usage"):
+            kinds.append(f"general app limit {json.loads(headers['X-App-Usage']).get('call_count')}%")
+        for groups in json.loads(headers.get("X-Business-Use-Case-Usage") or "{}").values():
+            kinds += [f"{g.get('type')} limit {g.get('call_count')}%" for g in groups]
+    except (ValueError, TypeError, AttributeError):
+        pass
+    if what:
+        usage_kinds[what] = ", ".join(kinds) or "not reported"
     if percents:
         usage["percent"], usage["wait"] = max(percents), max(waits)
 
@@ -138,13 +149,15 @@ def call(method, path, token, params=None, body=None, versioned=True):
     if method != "GET":
         headers["Authorization"] = f"Bearer {token}"
     data = json.dumps(body).encode() if body is not None else None
+    what = {"messages": "sending DMs", "comments": "checking comments",
+            "replies": "public replies", "media": "finding posts"}.get(path.split("/")[-1], "")
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=30) as res:
-            read_usage(res.headers)
+            read_usage(res.headers, what)
             return json.loads(res.read())
     except urllib.error.HTTPError as e:
-        read_usage(e.headers)
+        read_usage(e.headers, what)
         try:
             err = json.loads(e.read()).get("error", {})
         except (ValueError, AttributeError):
@@ -764,6 +777,7 @@ def is_valid_update():
 def run(db):
     log(f"Watching comments on @{get_info(db, 'username')}. Press Ctrl+C to stop.")
     problem, pace, strikes = None, None, 0
+    reported, reported_at = None, 0
     started_with = os.path.getmtime(__file__)
     while True:
         if os.environ.get("INVOCATION_ID") and os.path.getmtime(__file__) != started_with:
@@ -787,6 +801,11 @@ def run(db):
         try:
             check_once(db, config)
             strikes = 0
+            report = "; ".join(f"{what}: {kind}" for what, kind in sorted(usage_kinds.items()))
+            kinds = re.sub(r"\d+(\.\d+)?%", "", report)
+            if kinds != reported or time.time() - reported_at > 6 * 3600:
+                reported, reported_at = kinds, time.time()
+                log(f"Meta's limits in use: {report}")
             if state["more"]:
                 pause = 10
             elif state["posts"] > 5:  # each post costs a call, so look less often
