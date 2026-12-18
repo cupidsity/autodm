@@ -11,5 +11,13 @@
   "recent_posts": 10,
   "check_every_seconds": 180,
   "max_dms_per_hour": 750,
-  "seconds_between_dms": 2
+  "seconds_between_dms": 2,
+  "catch_up": "count",
+  "catch_up_skip": [
+    "3fbf810b9cc3073182433cca4b835dc4af3356d2be6ae21180dd43ee17161976",
+    "adb6b7a38bf799a88222f916544051f5bf3790b1d4969788c485b91c525c5c80",
+    "ebaf4d482db9ba2dfd2561df40c7075db9233d58738389e5ea7e95232cb9a86d",
+    "afd100c687515abd505d4b1c123f16bc1b6096ef5071bad8b090a7998c7d390f",
+    "9791ad373f8b92253d09a1330e87568428095aad98d41c91094621a933a37451"
+  ]
 }

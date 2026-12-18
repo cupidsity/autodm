@@ -251,7 +251,10 @@ everyone out.
 - Each person gets one DM per post, however many times they comment, and never gets the
   same message twice. Repeat comments are skipped without using up your rate limit.
 - People who don't follow you get the DM in their **Message Requests**.
-- Only comments made after `setup` are answered. Use `send` for older ones.
+- Only comments made after `setup` are answered. Use `send` for one older comment. For all
+  of them from the last 7 days, add `"catch_up": "count"` to `config.json` to see who they
+  are in the log, then change it to `"send"`. Add `"catch_up_replies": false` to leave out
+  the public replies.
 - If autodm was off, it catches up on comments from the last 7 days.
 - Don't run two copies at the same time.
 - Everyone who comments goes on a waiting list, oldest first, and stays there until they

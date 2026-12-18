@@ -518,12 +518,13 @@ def load_token(db):
 
 # ---------- main work ----------
 
-def look_for_comments(db, token, config, save=True):
+def look_for_comments(db, token, config, save=True, older=False):
     """Put everyone who commented a keyword on the waiting list. A post's comments are
     saved together, so stopping halfway can't leave any out."""
     user_id, username = get_info(db, "user_id"), get_info(db, "username")
-    cutoff = max(float(get_info(db, "started")), time.time() - REPLY_WINDOW)
-    everything = time.time() - float(get_info(db, "full_look") or 0) > FULL_LOOK
+    cutoff = max(0 if older else float(get_info(db, "started")), time.time() - REPLY_WINDOW)
+    skip = set(config.get("catch_up_skip", [])) if older else set()
+    everything = older or time.time() - float(get_info(db, "full_look") or 0) > FULL_LOOK
     posts, missing = watched_posts(token, user_id, config)
     state["posts"] = len(posts)
     for code in missing:
@@ -543,8 +544,9 @@ def look_for_comments(db, token, config, save=True):
         for c in reversed(comments):
             rule, word = find_match(config["rules"], c.get("text"), post["code"])
             mine = person_of(c) == user_id or name_of(c) == f"@{username.lower()}"
+            known = not skip.isdisjoint({fingerprint(person_of(c)), fingerprint(username_of(c))})
             rows.append((c["id"], post["id"], person_of(c),
-                         "pending" if rule and not mine else "skipped", time.time(),
+                         "pending" if rule and not mine and not known else "skipped", time.time(),
                          username_of(c), word, post["code"], comment_time(c)))
         if save:
             with db:
@@ -555,6 +557,28 @@ def look_for_comments(db, token, config, save=True):
     if save and everything and complete:
         set_info(db, "full_look", time.time())
     return found
+
+
+def catch_up(db, config):
+    """Once, if config.json asks: "count" people who commented before setup, or
+    "send" to put them on the waiting list too."""
+    mode = config.get("catch_up")
+    if mode not in ("count", "send") or get_info(db, "caught_up") == mode:
+        return
+    people, comments = {}, look_for_comments(db, load_token(db), config, mode == "send", True)
+    for _, post, person, _, _, username, word, code, created in comments:
+        comment = {"username": username, "from": {"id": person}}
+        rule = find_rule(config["rules"], word, code)
+        if not already_messaged(db, post, comment, rule["message"]):
+            who = person or username
+            people[who] = min((created, name_of(comment)), people.get(who, (created, "~")))
+    set_info(db, "caught_up", mode)
+    log(f"Catch-up ({mode}): {len(people)} people commented in the last 7 days and haven't "
+        f"been DMed ({len(comments)} comments).")
+    oldest_first = sorted(people.values())
+    for n in range(0, len(oldest_first), 8):
+        log("Catch-up: " + ", ".join(f"{name} ({(time.time() - created) / DAY:.1f}d)"
+                                     for created, name in oldest_first[n:n + 8]))
 
 
 def allowed_per_hour(db, config):
@@ -624,7 +648,8 @@ def check_once(db, config, send=True, limit=None):
         if deliver(db, token, user_id, comment, post_id, rule["message"].strip()):
             count, failures = count + 1, 0
             log(f"Sent a DM to {name_of(comment)}")
-            reply_publicly(token, comment)
+            if created >= float(get_info(db, "started")) or config.get("catch_up_replies", True):
+                reply_publicly(token, comment)
             time.sleep(float(config.get("seconds_between_dms", 2)))
         else:
             failures += 1
@@ -868,6 +893,7 @@ def run(db):
         pause = int(config.get("check_every_seconds", 180))
         try:
             check_once(db, config)
+            catch_up(db, config)
             strikes = 0
             report = "; ".join(f"{what}: {kind}" for what, kind in sorted(usage_kinds.items()))
             kinds = re.sub(r"\d+(\.\d+)?%", "", report)
