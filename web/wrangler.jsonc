@@ -1,0 +1,24 @@
+// cloudflare settings. vercel ignores this file.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "autodm",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-12-01",
+
+  // the dashboard's static files; the Worker runs first only for the api, everything else
+  // (index.html, app.js, the font and icons) is served straight from public/
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "public",
+    "run_worker_first": ["/api/*"]
+  },
+
+  // which GitHub repo the rules live in. not a secret. a fork changes this to its own.
+  "vars": { "GITHUB_REPO": "cupidsity/autodm" },
+
+  "observability": { "enabled": true }
+
+  // Secrets are NOT in this file. Set them once with:
+  //   wrangler secret put DASHBOARD_PASSWORD   (at least 12 characters)
+  //   wrangler secret put GITHUB_TOKEN         (contents: read and write on this repo)
+}

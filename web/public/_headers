@@ -1,0 +1,7 @@
+# cloudflare applies these to the static files. the same headers vercel.json sets, which vercel
+# still reads until the move is done. the worker sets its own headers on /api responses.
+/*
+  Content-Security-Policy: default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+  X-Robots-Tag: noindex
