@@ -59,7 +59,7 @@ minute, and picks up changes from your dashboard within a few.
 - **Adding a post or a keyword** also answers people who already commented it in the last 7 days,
   as long as it was after setup. So does turning a paused post back on.
 - **Drafts** stay in the browser you made them in. They aren't live and aren't on GitHub.
-- **Public replies** are posted under a comment only after that person's DM is sent. Change
+- **Public replies** are posted under a comment about 5 minutes after that person's DM is sent. Change
   the list in your dashboard under **Settings**, or edit `public_replies` in `config.json`.
   Remove them all to only send DMs.
 - **A nicer address:** in Vercel, open **Settings > Domains > Add Existing** and type a name like
@@ -85,6 +85,22 @@ If comments are already hidden:
 3. In Instagram, open **Settings > Hidden Words** and turn off **Hide comments** and **Advanced
    comment filtering**. You may see more spam, and hidden comments may not come back.
 4. Message anyone who's still hidden yourself.
+
+### Get alerts on Discord (optional)
+
+autodm can message a Discord channel when it stops working, when Meta blocks sending, when someone
+runs out of time, and when DMs start working again. You'll get at most one message every 6 hours
+about the same problem, and they never include commenters' names.
+
+1. In Discord, open the channel's settings, then **Integrations > Webhooks > New Webhook**. Click
+   **Copy Webhook URL**. Treat it like a password, because anyone who has it can post there.
+2. Run `python3 autodm.py alerts` where autodm is running, and paste the address. On your server:
+
+```
+gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && python3 autodm.py alerts" -- -t
+```
+
+You'll get a test message right away. If the server itself is off, it can't send an alert.
 
 ### Watch, update or change the token
 
@@ -127,6 +143,7 @@ Don't run it there and on the server at the same time, or people could get two D
 | `account owner has disabled access to Instagram Direct Messaging` (#200) | Turn **Allow access to messages** off and back on (**Set up**, step 2). Linking a Facebook Page can cause this |
 | `No linked Facebook Page found` | Link the Page to Instagram, assign it to your system user, then make a new token with all seven permissions (**Set up**, steps 2 to 5) |
 | `Access token is invalid or expired` | Copy the whole token again. The app secret and app ID won't work |
+| `We limit how often you can post, comment or do other things` (368) | Meta's spam block. Leave autodm running and wait. See [How many DMs you can send](#how-many-dms-you-can-send) |
 | Names show as "someone" | Same fixes as #10. Don't use `run` until names appear, or people may get two DMs |
 | Your comment isn't in `preview` | Check that it isn't hidden on the post. It must be newer than `setup` |
 | The comment count is higher than what you see, or some people never get a DM | Instagram may be hiding their comments. See [When Instagram hides comments](#when-instagram-hides-comments) |
@@ -146,7 +163,7 @@ depending on how they're sent:
 
 | How autodm sends | Meta's limit |
 | --- | --- |
-| Through your linked Facebook Page | Up to 750 an hour, according to Meta's docs (December 2026) |
+| Through your linked Facebook Page | 750 an hour at most, according to Meta's docs (December 2026) |
 | Without a Page | About 30 an hour on the original account |
 
 autodm uses your Page by itself when there is one. Run `python3 autodm.py check` to see which way
@@ -158,6 +175,15 @@ You don't need to change any settings for this:
 - autodm pauses DMs when Meta says 90% of the limit is used, and continues as it frees up.
 - If Meta says it's too many, autodm waits, lowers its own limit, and slowly works back up.
 - Everyone stays on the waiting list, oldest first, for up to 7 days.
+
+**750 is not a promise.** Meta also blocks accounts for a while when their activity looks like spam,
+and doesn't say how much is too much. The original account was blocked (error 368) after about 35 DMs
+and 35 public replies in an hour. Its app and its Page were both new. If that happens:
+
+- autodm stops sending for 12 hours, then tries one DM. If it's still blocked, it waits another 12.
+- After that it sends up to 20 an hour on the first day, 30 on the second, 45 on the third, and so on.
+- Nobody is dropped from the waiting list unless Meta's 7 days run out.
+- Don't restart autodm to try sooner. It remembers the block, and more tries could make it longer.
 
 Expecting a big post? Put the link in your bio or a pinned comment too, so people don't
 have to wait for the DM.
