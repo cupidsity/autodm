@@ -76,13 +76,14 @@ gcloud compute ssh autodm --zone=us-central1-a
 
 ### Answer older comments
 
-To DM people who commented in the 7 days before setup:
+To DM people who commented in the 7 days before setup, run this in Cloud Shell:
 
-1. On GitHub, edit `config.json` and add `"catch_up": "count",` on its own line above
-   `"recent_posts"`. The server's log then shows who they are. Nobody is messaged yet.
-2. Check the names. If you already sent someone the link by hand, they'd get it again.
-3. Change `"count"` to `"send"`. Add `"catch_up_replies": false,` to leave out the public replies.
-4. Once they're sent, delete those lines.
+```
+gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && python3 autodm.py catch-up" -- -t
+```
+
+It lists who they are and lets you leave people out, like anyone you already sent the link to.
+Nobody gets a DM until you type yes.
 
 ### Run it on your own computer instead
 
