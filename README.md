@@ -36,8 +36,6 @@ minutes, and picks up changes from your dashboard within about 5.
 
 ## Good to know before you start
 
-- **App Review and Business Verification** weren't needed on the account this was built for
-  (December 2026). Meta's docs aren't consistent about it, so yours could differ.
 - **Just published your Meta app or made a token?** DMs may fail for 30 to 60 minutes. autodm
   keeps trying, and nobody is skipped.
 - **Only comments made after setup get a DM.** To include the last 7 days, see
