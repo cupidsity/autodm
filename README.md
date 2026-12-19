@@ -47,7 +47,18 @@ turn on **Allow access to messages**. If you can't find it, finish step 2 and lo
 At **business.facebook.com > Settings**, create a portfolio if you don't have one. Open
 **Instagram profiles**, click **Add**, and log in to your Instagram account.
 
-### 3. Create the app
+### 3. Link a Facebook Page
+
+Without a Page, Meta only allows about 30 DMs an hour. With one it's up to 750. The Page can be
+empty, and nobody has to follow it.
+
+1. [Create a Facebook Page](https://www.facebook.com/pages/create) if you don't have one.
+2. In **business.facebook.com > Settings > Pages**, click **Add** and add it to the same portfolio.
+3. Open the Page there and connect your Instagram account to it.
+4. Check **Allow access to messages** in the Instagram app again. Linking a Page can block DMs
+   until you turn that setting off and back on.
+
+### 4. Create the app
 
 1. Go to **developers.facebook.com/apps** and register as a developer.
 2. Click **Create App** and choose **Manage messaging & content on Instagram**.
@@ -56,17 +67,26 @@ At **business.facebook.com > Settings**, create a portfolio if you don't have on
    - `instagram_basic`
    - `instagram_manage_comments`
    - `instagram_manage_messages`
+5. Go back to **Use cases**, click **Add use cases**, and add **Engage with customers on
+   Messenger from Meta**. Customize it and make sure these are added:
+   - `pages_messaging`
+   - `pages_show_list`
+   - `pages_read_engagement`
+   - `business_management`
+
+If a window says a permission affects other use cases, click **Add** there too, or it won't save.
 
 You may see guides that use "API setup with Instagram login". New apps may not have
 that option, and you don't need it.
 
-### 4. Create a system user
+### 5. Create a system user
 
 1. At **business.facebook.com > Settings > System users**, add one with admin access.
 2. Assign it your **app** with full access.
 3. Assign it your **Instagram account**, and turn on content, comments and messages.
+4. Assign it your **Facebook Page**, and turn on messages.
 
-### 5. Publish the app
+### 6. Publish the app
 
 1. Edit `PRIVACY.md`: replace **@cupidbity** with your account, and update the date.
    Push it to your fork, and make sure the page opens in a private browser window.
@@ -74,10 +94,10 @@ that option, and you don't need it.
    **Privacy Policy URL**. Add an icon and category if it asks (`icon.png` is 1024 x 1024).
 3. Open **Publish** and click **Publish**.
 
-### 6. Get your token
+### 7. Get your token
 
 Do this **after** publishing. On the **System users** page, click **Generate token**,
-choose your app, set it to never expire, and tick the three permissions from step 3.
+choose your app, set it to never expire, and tick all seven permissions from step 4.
 Copy the token. It starts with `EAA`.
 
 The app's own **API setup** page may also offer a token under **Generate access tokens**.
@@ -122,7 +142,7 @@ Edit `config.json` and replace the example with your own:
 
 ```
 python3 autodm.py setup      # paste your token (it stays hidden)
-python3 autodm.py check      # all three permissions should say yes
+python3 autodm.py check      # every permission should say yes
 python3 autodm.py preview    # shows who would get a DM, sends nothing
 ```
 
@@ -264,7 +284,8 @@ everyone out.
 | What you see | What to do |
 | --- | --- |
 | `App is missing the instagram_manage_messages permission` (#10) | Run `check`. If all say yes, publish the app, make a new token, then wait 30 to 60 minutes and retry |
-| `account owner has disabled access to Instagram Direct Messaging` (#200) | Turn on **Allow access to messages** (Part 2, step 1) |
+| `account owner has disabled access to Instagram Direct Messaging` (#200) | Turn **Allow access to messages** off and back on (Part 2, step 1). Linking a Facebook Page can cause this |
+| `No linked Facebook Page found` | Link the Page to Instagram, assign it to your system user, then make a new token with all seven permissions (Part 2, steps 3 to 7) |
 | `Access token is invalid or expired` | Copy the whole token again. The app secret and app ID won't work |
 | Names show as "someone" | Same fixes as #10. Don't use `run` until names appear, or people may get two DMs |
 | Your comment isn't in `preview` | Check that it isn't hidden on the post. It must be newer than `setup` |
@@ -299,17 +320,23 @@ If comments are already hidden:
 
 ## How many DMs you can send
 
-**Plan for about 200 an hour.** Meta's docs say 750 (December 2026), but on the original
-account, 18 DMs used 7% of the app's general limit, which works out to roughly 200 to 300.
-Yours could differ. To check, run `python3 autodm.py limit` after a busy hour, on the
-computer or server where autodm is running.
+**Link a Facebook Page, or you'll get about 30 an hour.** Meta counts your DMs differently
+depending on how they're sent:
+
+| How autodm sends | Meta's limit |
+| --- | --- |
+| Through your linked Facebook Page | Up to 750 an hour, according to Meta's docs (December 2026) |
+| Without a Page | About 30 an hour on the original account |
+
+autodm uses your Page by itself when there is one. Run `python3 autodm.py check` to see which way
+your DMs go. If Meta won't allow the Page, autodm switches to the slower way and tries the Page
+again an hour later, so people still get their DM.
 
 You don't need to change any settings for this:
 
 - autodm pauses DMs when Meta says 90% of the limit is used, and continues as it frees up.
 - If Meta says it's too many, autodm waits, lowers its own limit, and slowly works back up.
-- Everyone stays on the waiting list, oldest first, for up to 7 days. At 200 an hour, 1,000
-  people take 5 to 6 hours.
+- Everyone stays on the waiting list, oldest first, for up to 7 days.
 
 Expecting a big post? Put the link in your bio or a pinned comment too, so people don't
 have to wait for the DM.

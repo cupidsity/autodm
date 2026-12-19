@@ -43,6 +43,9 @@ FULL_LOOK = 12 * 3600  # how often to reread a whole week even when Meta's limit
 # Meta says these can't work (a deleted comment, or someone who blocks DMs), so try
 # only twice. Any other error is retried until the 7 days run out.
 HOPELESS = {2534025, 2534022, 2534014}
+# These let autodm send through the Facebook Page linked to the Instagram account
+PAGE_PERMISSIONS = ["pages_show_list", "pages_read_engagement", "pages_messaging",
+                    "business_management"]
 TOKEN_FILE = os.path.join(HERE, "token.txt")
 CONFIG_FILE = os.path.join(HERE, "config.json")
 DB_FILE = os.path.join(HERE, "history.db")
@@ -71,6 +74,7 @@ SLOW_DOWN = 70  # check less often and skip public replies, to save calls for DM
 NEARLY_OUT = 90  # stop and wait
 
 state = {"more": False, "posts": 0, "told": 0, "limit_told": 0}
+page_cache = {"token": None, "time": 0, "page": None}
 post_cache = {"key": None, "time": 0, "result": None}
 
 
@@ -832,6 +836,11 @@ def check_token(db):
         return 1
     for name in needed:
         print(f"  {'yes' if name in granted else 'NO '}  {name}")
+    if is_system(token):
+        for name in PAGE_PERMISSIONS:
+            print(f"  {'yes' if name in granted else 'no '}  {name} (for the bigger DM limit)")
+        print("DMs go through your Facebook Page." if find_page(db, token, get_info(db, "user_id"))
+              else "No linked Facebook Page found, so DMs have a limit of about 30 an hour.")
     print(f"{waiting(db)} people are waiting for a DM.")
     print(f"Meta says you've used {usage['percent']:.0f}% of your hourly limit.")
     if set(needed) <= granted:
@@ -948,11 +957,62 @@ def find_hidden(db, config):
         log(f"Hidden check, readable with a keyword but no DM: {', '.join(missed) or 'none'}")
 
 
+def find_page(db, token, user_id):
+    """The Facebook Page linked to this Instagram account, if the token can use it. Meta counts
+    DMs sent through a Page against a much bigger limit than DMs sent the other way."""
+    if not is_system(token):
+        return None
+    if page_cache["token"] == token and time.time() - page_cache["time"] < 3600:
+        return page_cache["page"]
+    page, username = None, (get_info(db, "username") or "").lower()
+    try:
+        for found in call("GET", "me/accounts", token, {
+                "fields": "id,access_token,instagram_business_account{id,username}",
+                "limit": 100}).get("data", []):
+            account = found.get("instagram_business_account") or {}
+            same = str(account.get("id")) == str(user_id) or (
+                username and (account.get("username") or "").lower() == username)
+            if same and found.get("access_token"):
+                page = {"id": found["id"], "token": found["access_token"]}
+                break
+    except (ApiError, NoPermission):
+        pass  # no Page, or no permission to see it
+    page_cache.update(token=token, time=time.time(), page=page)
+    return page
+
+
+def send_dm(db, token, user_id, comment, message):
+    """Send through the Page if there is one. If Meta won't allow that, use the direct way."""
+    body = {"recipient": {"comment_id": comment["id"]}, "message": {"text": message}}
+    page = find_page(db, token, user_id)
+    if page:
+        try:
+            call("POST", f"{page['id']}/messages", page["token"], body=body)
+        except (ApiError, NoPermission) as e:
+            about_person = str(getattr(e, "subcode", None) or "").startswith("2534")
+            if getattr(e, "rate_limited", False) or about_person or (
+                    isinstance(e, ApiError) and e.code is None):
+                raise
+            log("Couldn't send through your Facebook Page, so using the direct way for the next "
+                f"hour: {str(e).splitlines()[0]}")
+            page_cache.update(page=None, time=time.time())
+        else:
+            if get_info(db, "dm_route") != "page":  # the old figures were for the other limit
+                set_info(db, "dm_route", "page")
+                with db:
+                    db.execute("DELETE FROM dm_usage")
+                    db.execute("DELETE FROM info WHERE key IN ('learned_limit', 'learned_at')")
+                log("Sending DMs through your Facebook Page, which has a bigger limit.")
+            return
+    call("POST", f"{user_id}/messages", token, body=body)
+    if get_info(db, "dm_route") == "page":
+        set_info(db, "dm_route", "direct")
+
+
 def deliver(db, token, user_id, comment, post_id, message):
     began = time.time()
     try:
-        call("POST", f"{user_id}/messages", token,
-             body={"recipient": {"comment_id": comment["id"]}, "message": {"text": message}})
+        send_dm(db, token, user_id, comment, message)
     except (ApiError, NoPermission) as e:
         if getattr(e, "rate_limited", False):
             # Meta's real limit is lower than expected, so aim under it from now on
@@ -1023,6 +1083,9 @@ def setup(db):
     if not get_info(db, "started"):
         set_info(db, "started", time.time())
     print(f"Connected to @{username}. Only comments made after setup will get a DM.")
+    if is_system(token) and not find_page(db, token, user_id):
+        print("No linked Facebook Page found, so autodm can send about 30 DMs an hour. The setup "
+              "guide shows how to link one for a much bigger limit.")
 
 
 def is_valid_update():
