@@ -10,9 +10,14 @@ Uses Meta's official Instagram API. Needs Python 3.9+ and nothing else.
   python3 autodm.py send "some text"
                               DM the one comment from the last 7 days with that text
   python3 autodm.py catch-up  DM people who commented in the 7 days before setup
+  python3 autodm.py hidden    count comments Instagram is hiding, without sending anything
+  python3 autodm.py missed list.csv
+                              DM people whose comments autodm can't read, from a list with
+                              the columns post, username, time and comment_id
   python3 autodm.py limit     show what Instagram's real hourly DM limit looks like so far
   python3 autodm.py run       keep running and send DMs (Ctrl+C to stop)
 """
+import csv
 import getpass
 import hashlib
 import json
@@ -34,10 +39,13 @@ DAY = 86400
 REPLY_WINDOW = 7 * DAY - 600  # Meta allows 7 days; stop 10 minutes early
 META_MAX = 750  # DMs to commenters per hour that Meta's docs allow (December 2026)
 BATCH = 50  # DMs per pass, so new settings are picked up during a busy spell
-FULL_LOOK = 12 * 3600  # how often to reread a week of comments, to catch any missed
+FULL_LOOK = 12 * 3600  # how often to reread a whole week even when Meta's limit runs low
 # Meta says these can't work (a deleted comment, or someone who blocks DMs), so try
 # only twice. Any other error is retried until the 7 days run out.
 HOPELESS = {2534025, 2534022, 2534014}
+# These let autodm send through the Facebook Page linked to the Instagram account
+PAGE_PERMISSIONS = ["pages_show_list", "pages_read_engagement", "pages_messaging",
+                    "business_management"]
 TOKEN_FILE = os.path.join(HERE, "token.txt")
 CONFIG_FILE = os.path.join(HERE, "config.json")
 DB_FILE = os.path.join(HERE, "history.db")
@@ -60,12 +68,13 @@ Check that the commenter didn't delete the chat.""" + WAIT_HELP
 # frees up in minutes. Meta reports both along with its replies.
 usage = {"percent": 0, "wait": 0}
 used = {}  # the same, per kind of request, because DMs have a limit of their own
-calls_used = {}  # only the share of calls, without the time they took
+highest_used = {}  # whichever of Meta's meters is highest: calls, computing time or total time
 usage_kinds = {}  # which of Meta's limits each request counted toward
 SLOW_DOWN = 70  # check less often and skip public replies, to save calls for DMs
 NEARLY_OUT = 90  # stop and wait
 
 state = {"more": False, "posts": 0, "told": 0, "limit_told": 0}
+page_cache = {"token": None, "time": 0, "page": None}
 post_cache = {"key": None, "time": 0, "result": None}
 
 
@@ -104,7 +113,7 @@ def log(text):
 # ---------- Instagram API ----------
 
 def read_usage(headers, what=""):
-    percents, waits, calls = [], [0], []
+    percents, waits = [], [0]
     for name in ("X-App-Usage", "X-Business-Use-Case-Usage"):
         try:
             data = json.loads(headers.get(name) or "{}")
@@ -112,8 +121,6 @@ def read_usage(headers, what=""):
             for group in groups:
                 percents += [float(group[k]) for k in
                              ("call_count", "total_time", "total_cputime") if k in group]
-                if "call_count" in group:
-                    calls.append(float(group["call_count"]))
                 waits.append(float(group.get("estimated_time_to_regain_access") or 0))
         except (ValueError, TypeError, AttributeError, KeyError):
             continue
@@ -127,7 +134,7 @@ def read_usage(headers, what=""):
         pass
     if what:
         usage_kinds[what] = ", ".join(kinds) or "not reported"
-    calls_used[what] = max(calls, default=None)
+    highest_used[what] = max(percents, default=None)
     if percents:
         usage["percent"], usage["wait"] = max(percents), max(waits)
         if what:
@@ -264,9 +271,12 @@ def new_comments(token, db, post_id, cutoff, everything=False):
         recent = [c for c in page.get("data", []) if comment_time(c) >= cutoff]
         fresh = [c for c in recent if not is_done(db, c["id"])]
         found += fresh
-        after = page.get("paging", {}).get("cursors", {}).get("after")
-        if not after or not (recent if everything else fresh):
+        following = page.get("paging", {}).get("cursors", {}).get("after")
+        # Instagram drops comments after picking a page, so an empty one isn't the end
+        if not following or following == after or (
+                page.get("data") and not (recent if everything else fresh)):
             break
+        after = following
     return found
 
 
@@ -358,7 +368,7 @@ def sent_since(db, when):
 
 def note_dm_usage(db, refused=False):
     """Save Meta's figure after each DM, to work out the real limit."""
-    percent = calls_used.get("sending DMs")
+    percent = highest_used.get("sending DMs")
     if percent is None and not refused:
         return
     sent = sent_since(db, time.time() - 3600)
@@ -468,13 +478,14 @@ def watched_posts(token, user_id, config):
 
 
 def find_match(rules, text, code):
-    """Whole-word match, ignoring case. Rules for a specific post win.
+    """Whole-word match, ignoring case and stretched endings like "linkkk". Rules for a
+    specific post win.
     Returns the rule and the keyword that matched."""
     for rule in sorted(rules, key=lambda r: not r.get("post")):
         if rule.get("post") and shortcode(rule["post"]) != code:
             continue
         for word in filter(None, rule["keywords"]):
-            if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text or "", re.IGNORECASE):
+            if re.search(rf"(?<!\w){re.escape(word)}{re.escape(word[-1])}*(?!\w)", text or "", re.IGNORECASE):
                 return rule, word
     return None, ""
 
@@ -530,7 +541,10 @@ def look_for_comments(db, token, config, save=True, older=False, skip=frozenset(
     cutoff = max(0 if older else float(get_info(db, "started")), time.time() - REPLY_WINDOW)
     if save:
         recheck_skipped(db, config["rules"])
-    everything = older or time.time() - float(get_info(db, "full_look") or 0) > FULL_LOOK
+    # Instagram's list changes: a comment can be missing at first, show up hours later on an
+    # older page, then vanish. So read every page each time, unless Meta's limit is running low.
+    overdue = time.time() - float(get_info(db, "full_look") or 0) > FULL_LOOK
+    everything = older or overdue or percent_used("checking comments", "finding posts") < SLOW_DOWN
     posts, missing = watched_posts(token, user_id, config)
     state["posts"] = len(posts)
     for code in missing:
@@ -695,6 +709,77 @@ def waiting_comments(token, db, post_id):
     return [c for c in found if c.get("text") and c.get("timestamp")]
 
 
+def read_missed(db, config, path):
+    """Read the list, leaving out anyone who can't or shouldn't get a DM."""
+    posts, _ = watched_posts(load_token(db), get_info(db, "user_id"), config)
+    post_ids = {post["code"]: post["id"] for post in posts}
+    people, seen, left_out = [], set(), {}
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.DictReader(f))
+        for row in rows:
+            code, username = shortcode(row["post"]) or row["post"], row["username"].lstrip("@").lower()
+            comment = {"id": row["comment_id"].strip(), "username": username}
+            created = float(row["time"])
+            rule = next((rule for rule in config["rules"]
+                         if rule.get("post") and shortcode(rule["post"]) == code), None)
+            if not comment["id"].isdigit() or not username:
+                raise ValueError
+            if rule is None or code not in post_ids:
+                reason = "no active post in config.json"
+            elif created < time.time() - REPLY_WINDOW:
+                reason = "over 7 days old"
+            elif (username == get_info(db, "username").lower() or (code, username) in seen
+                    or already_messaged(db, post_ids[code], comment, rule["message"])):
+                reason = "already got the DM"
+            elif is_done(db, comment["id"]) and status_of(db, comment["id"]) != "skipped":
+                reason = "already on the waiting list, or tried before"
+            else:
+                seen.add((code, username))
+                people.append((comment, post_ids[code], code, created, rule))
+                continue
+            left_out[reason] = left_out.get(reason, 0) + 1
+    except OSError:
+        raise Stop(f"Couldn't open {path}.")
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise Stop("The list needs the columns post, username, time (in seconds) and comment_id.")
+    return sorted(people, key=lambda person: person[3]), left_out
+
+
+def answer_missed(db, config, path):
+    """Instagram leaves some comments out of what autodm can read, but a DM only needs the
+    comment's ID. Try one person first, then put the rest on the waiting list."""
+    people, left_out = read_missed(db, config, path)
+    for reason, count in left_out.items():
+        print(f"Leaving out {count}: {reason}")
+    if not people:
+        raise Stop("Nobody on the list needs a DM.")
+    comment, post_id, code, _, rule = people[0]
+    print(f"{len(people)} people to DM. The first is {name_of(comment)} on post {code}:\n\n{rule['message']}\n")
+    if input(f"DM {name_of(comment)} as a test? Type yes: ").strip().lower() != "yes":
+        raise Stop("Nothing was sent.")
+    if not deliver(db, load_token(db), get_info(db, "user_id"), comment, post_id, rule["message"].strip()):
+        set_status(db, comment["id"], "failed")
+        raise Stop("Instagram refused the test, so nobody else was DMed.")
+    print("Instagram accepted the DM.")
+    reply_publicly(db, config, load_token(db), comment)
+    rest = people[1:]
+    if not rest or input(f"DM the other {len(rest)} too? Type yes: ").strip().lower() != "yes":
+        raise Stop("Nobody else was DMed.")
+    with db:
+        db.executemany("""INSERT INTO comments
+            (id, post, person, status, time, username, keyword, code, created)
+            VALUES (?,?,?,'pending',?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET status='pending', due=0, keyword=excluded.keyword,
+            code=excluded.code, created=excluded.created""",
+                       [(person["id"], post_id, username_of(person), time.time(), username_of(person),
+                         rule["keywords"][0], code, created)
+                        for person, post_id, code, created, rule in rest])
+    print(f"{len(rest)} people are on the waiting list. If autodm is running, the first DMs go out "
+          "within a few minutes.")
+    return 0
+
+
 def send_to(db, config, text):
     """DM one chosen comment, even if it was posted before setup."""
     if not text.strip():
@@ -751,6 +836,11 @@ def check_token(db):
         return 1
     for name in needed:
         print(f"  {'yes' if name in granted else 'NO '}  {name}")
+    if is_system(token):
+        for name in PAGE_PERMISSIONS:
+            print(f"  {'yes' if name in granted else 'no '}  {name} (for the bigger DM limit)")
+        print("DMs go through your Facebook Page." if find_page(db, token, get_info(db, "user_id"))
+              else "No linked Facebook Page found, so DMs have a limit of about 30 an hour.")
     print(f"{waiting(db)} people are waiting for a DM.")
     print(f"Meta says you've used {usage['percent']:.0f}% of your hourly limit.")
     if set(needed) <= granted:
@@ -806,10 +896,123 @@ def explain(db, config):
             print(f'  {when} {name_of(c)} "{c.get("text")}": {why}')
 
 
-def deliver(db, token, user_id, comment, post_id, message):
+def read_every_way(token, post_id):
+    """Read a post's comments in each way Meta offers, following every page to the end.
+    An empty page isn't the end, because Meta removes hidden comments after picking a page."""
+    details = "id,text,timestamp,username,from,hidden"
+    ways = {
+        "normal": (f"{post_id}/comments", {"fields": details + ",replies{id}", "limit": 50}),
+        "small pages": (f"{post_id}/comments", {"fields": details, "limit": 10}),
+        "ids only": (f"{post_id}/comments", {"fields": "id", "limit": 50}),
+        "through the post": (post_id, {"fields": f"comments.limit(50){{{details}}}"}),
+    }
+    results = {}
+    for way, (path, params) in ways.items():
+        found, after, empty_pages = {}, None, 0
+        try:
+            for _ in range(100):
+                page_params = {**params, **({"after": after} if after else {})}
+                if after and path == post_id:
+                    page_params = {"fields": f"comments.limit(50).after({after}){{{details}}}"}
+                page = call("GET", path, token, page_params)
+                if path == post_id:
+                    page = page.get("comments", {})
+                found.update((comment["id"], comment) for comment in page.get("data", []))
+                empty_pages += not page.get("data")
+                following = page.get("paging", {}).get("cursors", {}).get("after")
+                if not following or following == after:
+                    break
+                after = following
+            results[way] = (found, f"{len(found)} comments, {empty_pages} empty pages")
+        except (ApiError, NoPermission) as e:
+            results[way] = (found, f"{len(found)} comments, then: {str(e).splitlines()[0]}")
+    return results
+
+
+def find_hidden(db, config):
+    """Compare Instagram's own comment count with the comments it lets autodm read."""
+    token = load_token(db)
+    posts, _ = watched_posts(token, get_info(db, "user_id"), config)
+    for post in posts:
+        total = call("GET", post["id"], token, {"fields": "comments_count"}).get("comments_count", 0)
+        results = read_every_way(token, post["id"])
+        comments = {}
+        for found, _ in results.values():
+            for comment_id, comment in found.items():
+                comments[comment_id] = {**comments.get(comment_id, {}), **comment}
+        replies = sum(len(comment.get("replies", {}).get("data", [])) for comment in comments.values())
+        log(f"Hidden check, post {post['code']}: Instagram counts {total}. Readable: "
+            f"{len(comments)} comments and {replies} replies. "
+            f"Not readable: {max(0, total - len(comments) - replies)}.")
+        for way, (_, summary) in results.items():
+            log(f"Hidden check, {way}: {summary}")
+        marked = [name_of(c) for c in comments.values() if c.get("hidden")]
+        log(f"Hidden check, readable but marked hidden: {', '.join(marked) or 'none'}")
+        missed = []
+        for comment in comments.values():
+            rule = find_rule(config["rules"], comment.get("text"), post["code"])
+            if (rule and person_of(comment) != get_info(db, "user_id")
+                    and not already_messaged(db, post["id"], comment, rule["message"])):
+                missed.append(f"{name_of(comment)} ({comment['timestamp'][:10]})")
+        log(f"Hidden check, readable with a keyword but no DM: {', '.join(missed) or 'none'}")
+
+
+def find_page(db, token, user_id):
+    """The Facebook Page linked to this Instagram account, if the token can use it. Meta counts
+    DMs sent through a Page against a much bigger limit than DMs sent the other way."""
+    if not is_system(token):
+        return None
+    if page_cache["token"] == token and time.time() - page_cache["time"] < 3600:
+        return page_cache["page"]
+    page, username = None, (get_info(db, "username") or "").lower()
     try:
-        call("POST", f"{user_id}/messages", token,
-             body={"recipient": {"comment_id": comment["id"]}, "message": {"text": message}})
+        for found in call("GET", "me/accounts", token, {
+                "fields": "id,access_token,instagram_business_account{id,username}",
+                "limit": 100}).get("data", []):
+            account = found.get("instagram_business_account") or {}
+            same = str(account.get("id")) == str(user_id) or (
+                username and (account.get("username") or "").lower() == username)
+            if same and found.get("access_token"):
+                page = {"id": found["id"], "token": found["access_token"]}
+                break
+    except (ApiError, NoPermission):
+        pass  # no Page, or no permission to see it
+    page_cache.update(token=token, time=time.time(), page=page)
+    return page
+
+
+def send_dm(db, token, user_id, comment, message):
+    """Send through the Page if there is one. If Meta won't allow that, use the direct way."""
+    body = {"recipient": {"comment_id": comment["id"]}, "message": {"text": message}}
+    page = find_page(db, token, user_id)
+    if page:
+        try:
+            call("POST", f"{page['id']}/messages", page["token"], body=body)
+        except (ApiError, NoPermission) as e:
+            about_person = str(getattr(e, "subcode", None) or "").startswith("2534")
+            if getattr(e, "rate_limited", False) or about_person or (
+                    isinstance(e, ApiError) and e.code is None):
+                raise
+            log("Couldn't send through your Facebook Page, so using the direct way for the next "
+                f"hour: {str(e).splitlines()[0]}")
+            page_cache.update(page=None, time=time.time())
+        else:
+            if get_info(db, "dm_route") != "page":  # the old figures were for the other limit
+                set_info(db, "dm_route", "page")
+                with db:
+                    db.execute("DELETE FROM dm_usage")
+                    db.execute("DELETE FROM info WHERE key IN ('learned_limit', 'learned_at')")
+                log("Sending DMs through your Facebook Page, which has a bigger limit.")
+            return
+    call("POST", f"{user_id}/messages", token, body=body)
+    if get_info(db, "dm_route") == "page":
+        set_info(db, "dm_route", "direct")
+
+
+def deliver(db, token, user_id, comment, post_id, message):
+    began = time.time()
+    try:
+        send_dm(db, token, user_id, comment, message)
     except (ApiError, NoPermission) as e:
         if getattr(e, "rate_limited", False):
             # Meta's real limit is lower than expected, so aim under it from now on
@@ -837,8 +1040,12 @@ def deliver(db, token, user_id, comment, post_id, message):
         log(f"DM to {name_of(comment)} failed, " + ("giving up" if hopeless else
             f"trying again in {wait // 60} minutes") + f": {reason}")
         return False
+    took = time.time() - began
     record(db, comment, post_id, "sent", message)
     note_dm_usage(db)
+    links = len(re.findall(r"https?://", message))
+    log(f"DM timing: {took:.1f} seconds, {links} link(s), {len(message)} characters, "
+        f"{percent_used('sending DMs'):.0f}% of the DM limit used")
     return True
 
 
@@ -876,6 +1083,9 @@ def setup(db):
     if not get_info(db, "started"):
         set_info(db, "started", time.time())
     print(f"Connected to @{username}. Only comments made after setup will get a DM.")
+    if is_system(token) and not find_page(db, token, user_id):
+        print("No linked Facebook Page found, so autodm can send about 30 DMs an hour. The setup "
+              "guide shows how to link one for a much bigger limit.")
 
 
 def is_valid_update():
@@ -968,8 +1178,9 @@ def run(db):
 
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else ""
-    if (command not in ("setup", "check", "preview", "test", "run", "send", "limit", "catch-up")
-            or len(sys.argv) != (3 if command == "send" else 2)):
+    if (command not in ("setup", "check", "preview", "test", "run", "send", "limit", "catch-up",
+                        "hidden", "missed")
+            or len(sys.argv) != (3 if command in ("send", "missed") else 2)):
         print(__doc__)
         return 1
     db = open_db()
@@ -987,8 +1198,12 @@ def main():
             raise Stop("Run this first: python3 autodm.py setup")
         if command == "run":
             run(db)
+        elif command == "hidden":
+            find_hidden(db, config)
         elif command == "catch-up":
             return catch_up(db, config)
+        elif command == "missed":
+            return answer_missed(db, config, sys.argv[2])
         elif command == "send":
             return 0 if send_to(db, config, sys.argv[2]) else 1
         elif command == "preview":

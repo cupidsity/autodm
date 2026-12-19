@@ -2,3 +2,6 @@ token.txt
 history.db*
 __pycache__/
 .DS_Store
+
+# lists of commenters, for the missed command
+*.csv

@@ -79,6 +79,9 @@
           <label class="tick"><input type="checkbox"><span>In the Instagram app, open <b>Settings &gt; Messages and story replies &gt; Connected tools</b> and turn on <b>Allow access to messages</b>.</span></label>
           <label class="tick"><input type="checkbox"><span>In <a href="https://business.facebook.com/latest/settings" target="_blank" rel="noopener">Meta business settings</a>, create a portfolio if you don't have one.</span></label>
           <label class="tick"><input type="checkbox"><span>There, open <b>Instagram profiles</b>, click <b>Add</b> and log in to your Instagram account.</span></label>
+          <label class="tick"><input type="checkbox"><span><a href="https://www.facebook.com/pages/create" target="_blank" rel="noopener">Create a Facebook Page</a> if you don't have one. It can be empty. Without a Page, Meta only allows about 30 DMs an hour.</span></label>
+          <label class="tick"><input type="checkbox"><span>In Meta business settings, open <b>Pages</b>, add your Page to the same portfolio, and connect your Instagram account to it.</span></label>
+          <label class="tick"><input type="checkbox"><span>Back in the Instagram app, turn <b>Allow access to messages</b> off and on again. Linking a Page can block DMs until you do.</span></label>
           <p class="result" role="status"></p>
           <div class="actions">
             <button class="next primary" type="submit">Mark done</button>
@@ -91,6 +94,8 @@
           <label class="tick"><input type="checkbox"><span><a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">Open your Meta apps</a>, click <b>Create App</b> and choose <b>Manage messaging &amp; content on Instagram</b>.</span></label>
           <label class="tick"><input type="checkbox"><span>Connect it to the portfolio from the last step.</span></label>
           <label class="tick"><input type="checkbox"><span>Open <b>Use cases &gt; Customize &gt; Permissions and features</b> and add <code>instagram_basic</code>, <code>instagram_manage_comments</code> and <code>instagram_manage_messages</code>.</span></label>
+          <label class="tick"><input type="checkbox"><span>Go back to <b>Use cases</b>, click <b>Add use cases</b> and add <b>Engage with customers on Messenger from Meta</b>.</span></label>
+          <label class="tick"><input type="checkbox"><span>Customize it and add <code>pages_messaging</code>, <code>pages_show_list</code>, <code>pages_read_engagement</code> and <code>business_management</code>. If a window opens, click <b>Add</b> there too, or it won't save.</span></label>
           <p class="result" role="status"></p>
           <div class="actions">
             <button class="next primary" type="submit">Mark done</button>
@@ -113,8 +118,8 @@
         <section class="step sheet" data-check="instagram" hidden>
           <h2>Make your Instagram token</h2>
           <label class="tick"><input type="checkbox"><span>In <a href="https://business.facebook.com/latest/settings" target="_blank" rel="noopener">Meta business settings</a>, open <b>System users</b> and add one with admin access.</span></label>
-          <label class="tick"><input type="checkbox"><span>Assign it your app with full access, and your Instagram account with content, comments and messages turned on.</span></label>
-          <label class="tick"><input type="checkbox"><span>Click <b>Generate token</b>, choose your app, set it to never expire, and tick the three permissions. Copy the token and keep that tab open.</span></label>
+          <label class="tick"><input type="checkbox"><span>Assign it your app with full access, your Instagram account with content, comments and messages turned on, and your Facebook Page with messages turned on.</span></label>
+          <label class="tick"><input type="checkbox"><span>Click <b>Generate token</b>, choose your app, set it to never expire, and tick all seven permissions from step 3. Copy the token and keep that tab open.</span></label>
           <label class="answer">Instagram token <small>Only checked, never saved. You'll paste it once more in the next step.</small>
             <input name="token" type="password" autocomplete="off" spellcheck="false" placeholder="EAA...">
           </label>

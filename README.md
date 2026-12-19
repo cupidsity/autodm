@@ -5,7 +5,8 @@ uses Meta's official API, runs for free, and comes with a dashboard for managing
 
 You'll need:
 
-- A public Instagram **Business or Creator** account, and a Facebook account
+- A public Instagram **Business or Creator** account, and a Facebook account with a Page
+  (it can be empty, and [it raises your DM limit](#how-many-dms-you-can-send))
 - A GitHub account and a [Vercel](https://vercel.com) account (for the dashboard)
 - A [Google Cloud](https://console.cloud.google.com) account with a card on it (for the free server)
 
@@ -27,7 +28,7 @@ Open your new dashboard and log in. **Set up** walks you through the rest, with 
 commands already filled in for you:
 
 1. Make a GitHub token, so the dashboard can save your posts
-2. Get your Instagram account ready
+2. Get your Instagram account ready and link a Facebook Page
 3. Create your Meta app
 4. Publish it
 5. Make your Instagram token
@@ -36,8 +37,8 @@ commands already filled in for you:
 
 It checks your work as you go, so you'll know right away if something is off.
 
-That's it. autodm keeps running with your computer off. It checks for comments about every 3
-minutes, and picks up changes from your dashboard within about 5.
+That's it. autodm keeps running with your computer off. It checks for comments about every
+minute, and picks up changes from your dashboard within a few.
 
 ## Good to know before you start
 
@@ -96,7 +97,7 @@ gcloud compute ssh autodm --zone=us-central1-a
 | Command | What it does |
 | --- | --- |
 | `sudo journalctl -u autodm -f` | Shows what it's doing |
-| `cd autodm && python3 autodm.py check` | Shows which permissions your token has |
+| `cd autodm && python3 autodm.py check` | Shows which permissions your token has, and if DMs go through your Page |
 | `cd autodm && python3 autodm.py preview` | Shows recent comments and why each would or wouldn't get a DM |
 | `cd autodm && python3 autodm.py limit` | Shows what your real hourly DM limit looks like |
 | `cd autodm && python3 autodm.py setup && sudo systemctl restart autodm` | Switches to a new token |
@@ -123,7 +124,8 @@ Don't run it there and on the server at the same time, or people could get two D
 | What you see | What to do |
 | --- | --- |
 | `App is missing the instagram_manage_messages permission` (#10) | Run `check`. If all say yes, publish the app, make a new token, then wait 30 to 60 minutes and retry |
-| `account owner has disabled access to Instagram Direct Messaging` (#200) | Turn on **Allow access to messages** (**Set up**, step 2) |
+| `account owner has disabled access to Instagram Direct Messaging` (#200) | Turn **Allow access to messages** off and back on (**Set up**, step 2). Linking a Facebook Page can cause this |
+| `No linked Facebook Page found` | Link the Page to Instagram, assign it to your system user, then make a new token with all seven permissions (**Set up**, steps 2 to 5) |
 | `Access token is invalid or expired` | Copy the whole token again. The app secret and app ID won't work |
 | Names show as "someone" | Same fixes as #10. Don't use `run` until names appear, or people may get two DMs |
 | Your comment isn't in `preview` | Check that it isn't hidden on the post. It must be newer than `setup` |
@@ -139,17 +141,23 @@ Don't run it there and on the server at the same time, or people could get two D
 
 ## How many DMs you can send
 
-**Plan for about 200 an hour.** Meta's docs say 750 (December 2026), but on the original
-account, 18 DMs used 7% of the app's general limit, which works out to roughly 200 to 300.
-Yours could differ. To check, run `python3 autodm.py limit` after a busy hour, on the
-computer or server where autodm is running.
+**Link a Facebook Page, or you'll get about 30 an hour.** Meta counts your DMs differently
+depending on how they're sent:
+
+| How autodm sends | Meta's limit |
+| --- | --- |
+| Through your linked Facebook Page | Up to 750 an hour, according to Meta's docs (December 2026) |
+| Without a Page | About 30 an hour on the original account |
+
+autodm uses your Page by itself when there is one. Run `python3 autodm.py check` to see which way
+your DMs go. If Meta won't allow the Page, autodm switches to the slower way and tries the Page
+again an hour later, so people still get their DM.
 
 You don't need to change any settings for this:
 
 - autodm pauses DMs when Meta says 90% of the limit is used, and continues as it frees up.
 - If Meta says it's too many, autodm waits, lowers its own limit, and slowly works back up.
-- Everyone stays on the waiting list, oldest first, for up to 7 days. At 200 an hour, 1,000
-  people take 5 to 6 hours.
+- Everyone stays on the waiting list, oldest first, for up to 7 days.
 
 Expecting a big post? Put the link in your bio or a pinned comment too, so people don't
 have to wait for the DM.
