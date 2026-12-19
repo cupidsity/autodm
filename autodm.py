@@ -72,6 +72,7 @@ highest_used = {}  # whichever of Meta's meters is highest: calls, computing tim
 usage_kinds = {}  # which of Meta's limits each request counted toward
 SLOW_DOWN = 70  # check less often and skip public replies, to save calls for DMs
 NEARLY_OUT = 90  # stop and wait
+SPAM_BLOCK = 368  # Meta's error when it blocks an account for a while for doing too much
 
 state = {"more": False, "posts": 0, "told": 0, "limit_told": 0}
 page_cache = {"token": None, "time": 0, "page": None}
@@ -366,12 +367,21 @@ def sent_since(db, when):
                       (when,)).fetchone()[0]
 
 
+def sent_lately(db):
+    """DMs in the last hour that count toward the limit in use now, so not the ones sent
+    the direct way before switching to the Page."""
+    since = time.time() - 3600
+    if limit_name(db) == "page":
+        since = max(since, float(get_info(db, "page_since") or time.time()))
+    return sent_since(db, since)
+
+
 def note_dm_usage(db, refused=False):
     """Save Meta's figure after each DM, to work out the real limit."""
     percent = highest_used.get("sending DMs")
     if percent is None and not refused:
         return
-    sent = sent_since(db, time.time() - 3600)
+    sent = sent_lately(db)
     with db:
         db.execute("INSERT INTO dm_usage VALUES (?,?,?,?)",
                    (time.time(), sent, percent, int(refused)))
@@ -613,11 +623,37 @@ def catch_up(db, config):
     return 0
 
 
+def blocked_until(db):
+    """When to try again after a spam block, or 0. It's saved, so a restart can't skip it."""
+    until = float(get_info(db, "blocked_until") or 0)
+    return until if until > time.time() else 0
+
+
+def note_block(db):
+    """Stop all DMs and replies for 12 hours, or 24 if it happened in the last week too. After
+    that, go slowly for a day. Trying again sooner can make a spam block longer."""
+    if blocked_until(db):
+        return
+    again = time.time() - float(get_info(db, "blocked_until") or 0) < 7 * DAY
+    until = time.time() + (24 if again else 12) * 3600
+    set_info(db, "blocked_until", until)
+    for route in ("page", "learned"):
+        set_info(db, f"{route}_limit", 20)
+        set_info(db, f"{route}_at", until + DAY)
+    log("Meta blocked this account for now, because it looked like spam. Nothing will be sent for "
+        f"{(until - time.time()) / 3600:.0f} hours. {waiting(db)} people stay on the waiting list.")
+
+
+def seconds_between(db, config):
+    recent = time.time() < float(get_info(db, "blocked_until") or 0) + DAY
+    return max(60 if recent else 0, float(config.get("seconds_between_dms", 2)))
+
+
 def limit_name(db):
     """Page DMs and direct DMs have separate limits at Meta, so what autodm learned about one
     doesn't slow down the other."""
     page = find_page(db, load_token(db), get_info(db, "user_id"))
-    return "page_learned" if page else "learned"
+    return "page" if page else "learned"
 
 
 def allowed_per_hour(db, config):
@@ -628,7 +664,7 @@ def allowed_per_hour(db, config):
     if not learned:
         return most
     hours = (time.time() - float(when)) / 3600
-    return int(min(most, float(learned) * 1.25 ** min(hours, 100)))
+    return int(min(most, float(learned) * 1.25 ** max(0, min(hours, 100))))
 
 
 def check_once(db, config, send=True, limit=None):
@@ -669,8 +705,14 @@ def check_once(db, config, send=True, limit=None):
             count += 1
             planned |= plan_keys(comment, post_id, rule)
             continue
+        if blocked_until(db):
+            if time.time() - state["told"] > 6 * 3600:
+                state["told"] = time.time()
+                log("Not sending anything until Meta's block is over. Trying again in "
+                    f"{(blocked_until(db) - time.time()) / 3600:.1f} hours. {waiting(db)} waiting.")
+            break
         most = allowed_per_hour(db, config)
-        if sent_since(db, time.time() - 3600) >= most:
+        if sent_lately(db) >= most:
             if time.time() - state["told"] > 1800:
                 state["told"] = time.time()
                 log(f"Sent {most} DMs in the last hour, which is the limit for now. "
@@ -690,7 +732,7 @@ def check_once(db, config, send=True, limit=None):
             log(f"Sent a DM to {name_of(comment)}")
             if created >= float(get_info(db, "started")) or get_info(db, "catch_up_replies") != "no":
                 reply_publicly(db, config, token, comment)
-            time.sleep(float(config.get("seconds_between_dms", 2)))
+            time.sleep(seconds_between(db, config))
         else:
             failures += 1
             if failures == 5:
@@ -850,6 +892,9 @@ def check_token(db):
         print("DMs go through your Facebook Page." if find_page(db, token, get_info(db, "user_id"))
               else "No linked Facebook Page found, so DMs have a limit of about 30 an hour.")
     print(f"{waiting(db)} people are waiting for a DM.")
+    if blocked_until(db):
+        print("Meta blocked this account for a while, because it looked like spam. autodm tries again "
+              f"in {(blocked_until(db) - time.time()) / 3600:.1f} hours.")
     print(f"Meta says you've used {usage['percent']:.0f}% of your hourly limit.")
     if set(needed) <= granted:
         print("The token has everything. If DMs still fail, the limit is on the app itself.")
@@ -1000,7 +1045,7 @@ def find_page(db, token, user_id):
 def send_dm(db, token, user_id, comment, message):
     """Send through the Page if there is one. If Meta won't allow that, use the direct way."""
     body = {"recipient": {"comment_id": comment["id"]}, "message": {"text": message}}
-    page = find_page(db, token, user_id)
+    page, began = find_page(db, token, user_id), time.time()
     if page:
         try:
             call("POST", f"{page['id']}/messages", page["token"], body=body)
@@ -1015,6 +1060,7 @@ def send_dm(db, token, user_id, comment, message):
         else:
             if get_info(db, "dm_route") != "page":  # the old figures were for the other limit
                 set_info(db, "dm_route", "page")
+                set_info(db, "page_since", began)
                 with db:
                     db.execute("DELETE FROM dm_usage")
                 log("Sending DMs through your Facebook Page, which has a bigger limit.")
@@ -1025,16 +1071,22 @@ def send_dm(db, token, user_id, comment, message):
 
 
 def deliver(db, token, user_id, comment, post_id, message):
+    if blocked_until(db):
+        raise Stop("Meta blocked this account for a while, because it looked like spam. Try again in "
+                   f"{(blocked_until(db) - time.time()) / 3600:.1f} hours.")
     began = time.time()
     try:
         send_dm(db, token, user_id, comment, message)
     except (ApiError, NoPermission) as e:
+        if getattr(e, "code", None) == SPAM_BLOCK:
+            note_block(db)
+            raise
         if getattr(e, "rate_limited", False):
             # Meta's real limit is lower than expected, so aim under it from now on
-            lately = sent_since(db, time.time() - 3600)
-            route = limit_name(db)
-            set_info(db, f"{route}_limit", max(20, int(lately * 0.8)))
-            set_info(db, f"{route}_at", time.time())
+            lately, route = sent_lately(db), limit_name(db)
+            if lately or route != "page":  # before the first Page DM there's nothing to learn from
+                set_info(db, f"{route}_limit", max(20, int(lately * 0.8)))
+                set_info(db, f"{route}_at", time.time())
             note_dm_usage(db, refused=True)
             raise
         worked_before = sent_since(db, 0)
@@ -1078,6 +1130,8 @@ def reply_publicly(db, config, token, comment):
         log(f'Replied "{text}" to {name_of(comment)}')
     except (ApiError, Stop) as e:
         log(f"The DM was sent, but the public reply failed: {e}")
+        if getattr(e, "code", None) == SPAM_BLOCK:
+            note_block(db)
 
 
 def setup(db):
@@ -1170,15 +1224,19 @@ def run(db):
             elif state["posts"] > 5:  # each post costs a call, so look less often
                 pause = max(pause, 300)
         except ApiError as e:
-            if e.rate_limited:
+            if blocked_until(db):
+                log(f"Meta's exact words: {str(e).splitlines()[0]} ({e.code}/{e.subcode})")
+            elif e.rate_limited:
                 # 15 minutes, then 30, 60 and 120 if it keeps happening
                 strikes = min(strikes + 1, 4)
                 pause = max(900 * 2 ** (strikes - 1), min(usage["wait"], 240) * 60)
                 log(f"Instagram asked us to slow down. Waiting {pause / 60:.0f} minutes. "
-                    f"{waiting(db)} people are on the waiting list.")
+                    f"{waiting(db)} people are on the waiting list. "
+                    f"Meta's exact words: {str(e).splitlines()[0]} ({e.code}/{e.subcode})")
                 time.sleep(pause)
                 continue
-            log(f"Will try again shortly: {e}")
+            else:
+                log(f"Will try again shortly: {e}")
         percent = percent_used("checking comments", "finding posts", "public replies")
         now_pace = "wait" if percent >= NEARLY_OUT else "slow" if percent >= SLOW_DOWN else "normal"
         if now_pace != "normal":
