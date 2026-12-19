@@ -84,7 +84,8 @@ that option, and you don't need it.
 1. At **business.facebook.com > Settings > System users**, add one with admin access.
 2. Assign it your **app** with full access.
 3. Assign it your **Instagram account**, and turn on content, comments and messages.
-4. Assign it your **Facebook Page**, and turn on messages.
+4. Assign it your **Facebook Page**. If the Page's switches are greyed out, leave them. It gets its
+   access from your Instagram account.
 
 ### 6. Publish the app
 

@@ -965,18 +965,26 @@ def find_page(db, token, user_id):
     if page_cache["token"] == token and time.time() - page_cache["time"] < 3600:
         return page_cache["page"]
     page, username = None, (get_info(db, "username") or "").lower()
-    try:
-        for found in call("GET", "me/accounts", token, {
-                "fields": "id,access_token,instagram_business_account{id,username}",
-                "limit": 100}).get("data", []):
-            account = found.get("instagram_business_account") or {}
-            same = str(account.get("id")) == str(user_id) or (
-                username and (account.get("username") or "").lower() == username)
-            if same and found.get("access_token"):
-                page = {"id": found["id"], "token": found["access_token"]}
-                break
-    except (ApiError, NoPermission):
-        pass  # no Page, or no permission to see it
+    page_ids = []
+    # a Page whose access comes from the linked Instagram account is only in the second list
+    for path in ("me/accounts", "me/assigned_pages"):
+        try:
+            page_ids += [found["id"] for found in
+                         call("GET", path, token, {"fields": "id", "limit": 100}).get("data", [])]
+        except (ApiError, NoPermission, KeyError):
+            pass  # no permission to see it
+    for page_id in dict.fromkeys(page_ids):
+        try:
+            found = call("GET", page_id, token, {
+                "fields": "access_token,instagram_business_account{id,username}"})
+        except (ApiError, NoPermission):
+            continue
+        account = found.get("instagram_business_account") or {}
+        same = str(account.get("id")) == str(user_id) or (
+            username and (account.get("username") or "").lower() == username)
+        if same and found.get("access_token"):
+            page = {"id": page_id, "token": found["access_token"]}
+            break
     page_cache.update(token=token, time=time.time(), page=page)
     return page
 

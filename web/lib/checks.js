@@ -32,7 +32,7 @@ async function privacy({ host }) {
   return "Meta can open your privacy page.";
 }
 
-async function askMeta(path, token) {
+async function readMeta(path, token) {
   let response, reply;
   try {
     response = await fetch(`${META}/${path}`, { headers: { Authorization: `Bearer ${token}` } });
@@ -43,7 +43,23 @@ async function askMeta(path, token) {
   if (reply.error?.code === 190)
     throw new CheckError("Meta says this token is invalid or expired. Copy the whole token again, or make a new one.");
   if (!response.ok) throw new CheckError("Meta couldn't check this token right now. Try again in a minute.");
-  return reply.data || [];
+  return reply;
+}
+
+async function askMeta(path, token) {
+  return (await readMeta(path, token)).data || [];
+}
+
+// a Page whose access comes from the linked Instagram account is only in the second list.
+// the Page's own token is never asked for, so it doesn't reach the dashboard.
+async function hasLinkedPage(username, token) {
+  const pages = [...await askMeta("me/accounts?fields=id&limit=100", token),
+    ...await askMeta("me/assigned_pages?fields=id&limit=100", token)];
+  for (const id of new Set(pages.map((page) => page.id))) {
+    const page = await readMeta(`${id}?fields=instagram_business_account{username}`, token);
+    if (page.instagram_business_account?.username?.toLowerCase() === username.toLowerCase()) return true;
+  }
+  return false;
 }
 
 // the token is only used for these questions. it isn't saved, logged or sent anywhere else.
@@ -61,11 +77,8 @@ async function instagram({ token }) {
     throw new CheckError(accounts.length
       ? `Your system user has ${accounts.length} Instagram accounts. Leave only the one autodm should use.`
       : "Your system user doesn't have an Instagram account yet. Assign yours to it, then make a new token.");
-  // only the linked account is asked for, so the Page's own token never reaches the dashboard
-  const pages = await askMeta("me/accounts?fields=instagram_business_account{username}&limit=100", cleaned);
-  const username = accounts[0].username.toLowerCase();
-  if (!pages.some((page) => page.instagram_business_account?.username?.toLowerCase() === username))
-    throw new CheckError(`This token can't see a Facebook Page linked to @${accounts[0].username}. Link the Page to Instagram, assign it to your system user with messages turned on, then make a new token.`);
+  if (!await hasLinkedPage(accounts[0].username, cleaned))
+    throw new CheckError(`This token can't see a Facebook Page linked to @${accounts[0].username}. Link the Page to Instagram, assign it to your system user, then make a new token.`);
   return `It works, and it's connected to @${accounts[0].username} and its Facebook Page.`;
 }
 
