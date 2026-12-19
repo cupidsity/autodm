@@ -58,8 +58,9 @@ minutes, and picks up changes from your dashboard within about 5.
 - **Adding a post or a keyword** also answers people who already commented it in the last 7 days,
   as long as it was after setup. So does turning a paused post back on.
 - **Drafts** stay in the browser you made them in. They aren't live and aren't on GitHub.
-- **Public replies** like "Sent!" are the list called `PUBLIC_REPLIES` at the top of `autodm.py`.
-  Edit it on GitHub, or empty it to turn them off.
+- **Public replies** are posted under a comment only after that person's DM is sent. Change
+  the list in your dashboard under **Settings**, or edit `public_replies` in `config.json`.
+  Remove them all to only send DMs.
 - **A nicer address:** in Vercel, open **Settings > Domains > Add Existing** and type a name like
   `my-autodm.vercel.app`.
 

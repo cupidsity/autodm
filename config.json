@@ -1,5 +1,14 @@
 {
   "rules": [],
+  "public_replies": [
+    "Sent!",
+    "Just sent it!",
+    "Check your DMs!",
+    "Sent it over!",
+    "It's in your DMs!",
+    "DM sent!",
+    "On its way!"
+  ],
   "recent_posts": 10,
   "check_every_seconds": 180,
   "max_dms_per_hour": 750,

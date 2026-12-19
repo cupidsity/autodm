@@ -28,18 +28,6 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 
-# Posted under the comment once the DM goes out, picked at random.
-# Change these to whatever sounds like you, or leave the list empty for none.
-PUBLIC_REPLIES = [
-    "Sent!",
-    "Just sent it!",
-    "Check your DMs!",
-    "Sent it over!",
-    "It's in your DMs!",
-    "DM sent!",
-    "On its way!",
-]
-
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = "v26.0"
 DAY = 86400
@@ -450,6 +438,9 @@ def load_config():
             raise Stop(f"Rule {n}'s message is too long. Instagram allows 1000 bytes.")
         if rule.get("post") and not shortcode(rule["post"]):
             raise Stop(f"Rule {n}'s post should be a full Instagram post link.")
+    replies = config.setdefault("public_replies", [])
+    if not isinstance(replies, list) or not all(isinstance(x, str) and x.strip() for x in replies):
+        raise Stop('"public_replies" needs to be a list of short texts, like ["Sent!"]')
     if int(config.get("check_every_seconds", 180)) < 15:
         raise Stop("check_every_seconds must be 15 or more.")
     config["rules"] = [rule for rule in rules if not rule.get("paused")]
@@ -676,7 +667,7 @@ def check_once(db, config, send=True, limit=None):
             count, failures = count + 1, 0
             log(f"Sent a DM to {name_of(comment)}")
             if created >= float(get_info(db, "started")) or get_info(db, "catch_up_replies") != "no":
-                reply_publicly(token, comment)
+                reply_publicly(db, config, token, comment)
             time.sleep(float(config.get("seconds_between_dms", 2)))
         else:
             failures += 1
@@ -733,7 +724,7 @@ def send_to(db, config, text):
     if not deliver(db, token, user_id, comment, post["id"], rule["message"].strip()):
         return False
     print("Instagram accepted the DM.")
-    reply_publicly(token, comment)
+    reply_publicly(db, config, token, comment)
     return True
 
 
@@ -771,7 +762,8 @@ def check_token(db):
 
 
 def status_of(db, comment_id):
-    return db.execute("SELECT status FROM comments WHERE id=?", (comment_id,)).fetchone()[0]
+    row = db.execute("SELECT status FROM comments WHERE id=?", (comment_id,)).fetchone()
+    return row[0] if row else None
 
 
 def explain(db, config):
@@ -850,12 +842,14 @@ def deliver(db, token, user_id, comment, post_id, message):
     return True
 
 
-def reply_publicly(token, comment):
-    """Post one of the short replies under the comment. The DM already went out,
-    so a problem here is only reported."""
-    if not PUBLIC_REPLIES or percent_used("public replies", "checking comments") >= SLOW_DOWN:
+def reply_publicly(db, config, token, comment):
+    """Post one of the short replies under the comment, but only if the DM went out.
+    A problem here is only reported, because the DM is what matters."""
+    if status_of(db, comment["id"]) != "sent":
         return
-    text = random.choice(PUBLIC_REPLIES)
+    if not config["public_replies"] or percent_used("public replies", "checking comments") >= SLOW_DOWN:
+        return
+    text = random.choice(config["public_replies"])
     try:
         call("POST", f"{comment['id']}/replies", token, body={"message": text})
         log(f'Replied "{text}" to {name_of(comment)}')

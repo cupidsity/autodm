@@ -1,6 +1,8 @@
 const { send, setupProblem, loggedIn, fromThisSite } = require("../lib/session");
-const { cleanRules, RuleError } = require("../lib/rules");
+const { cleanRules, cleanReplies, RuleError } = require("../lib/rules");
 const { load, save, GitHubError } = require("../lib/github");
+
+const shown = (config) => ({ rules: config.rules || [], replies: config.public_replies || [] });
 
 module.exports = async (req, res) => {
   if (!["GET", "PUT"].includes(req.method)) return send(res, 405, { error: "Not allowed." });
@@ -10,14 +12,16 @@ module.exports = async (req, res) => {
   if (!process.env.GITHUB_TOKEN) return send(res, 400, { error: "Add your GitHub token first. The Set up page shows how." });
   try {
     const { config, sha } = await load();
-    if (req.method === "GET") return send(res, 200, { rules: config.rules || [], sha });
+    if (req.method === "GET") return send(res, 200, { ...shown(config), sha });
 
     if (!fromThisSite(req)) return send(res, 403, { error: "Open the dashboard and try again." });
     if (req.body?.sha !== sha)
-      return send(res, 409, { error: "Your posts were changed somewhere else. Reload the page, then make your change again." });
-    const rules = cleanRules(req.body.rules);
-    const newSha = await save({ ...config, rules }, sha);
-    return send(res, 200, { rules, sha: newSha });
+      return send(res, 409, { error: "Your posts or replies were changed somewhere else. Reload the page, then make your change again." });
+    const next = { ...config };
+    if (req.body.rules !== undefined) next.rules = cleanRules(req.body.rules);
+    if (req.body.replies !== undefined) next.public_replies = cleanReplies(req.body.replies);
+    const newSha = await save(next, sha);
+    return send(res, 200, { ...shown(next), sha: newSha });
   } catch (error) {
     if (error instanceof RuleError) return send(res, 400, { error: error.message });
     if (error instanceof GitHubError) return send(res, error.status || 502, { error: error.message });
