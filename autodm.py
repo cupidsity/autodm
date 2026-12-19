@@ -11,9 +11,13 @@ Uses Meta's official Instagram API. Needs Python 3.9+ and nothing else.
                               DM the one comment from the last 7 days with that text
   python3 autodm.py catch-up  DM people who commented in the 7 days before setup
   python3 autodm.py hidden    count comments Instagram is hiding, without sending anything
+  python3 autodm.py missed list.csv
+                              DM people whose comments autodm can't read, from a list with
+                              the columns post, username, time and comment_id
   python3 autodm.py limit     show what Instagram's real hourly DM limit looks like so far
   python3 autodm.py run       keep running and send DMs (Ctrl+C to stop)
 """
+import csv
 import getpass
 import hashlib
 import json
@@ -696,6 +700,77 @@ def waiting_comments(token, db, post_id):
     return [c for c in found if c.get("text") and c.get("timestamp")]
 
 
+def read_missed(db, config, path):
+    """Read the list, leaving out anyone who can't or shouldn't get a DM."""
+    posts, _ = watched_posts(load_token(db), get_info(db, "user_id"), config)
+    post_ids = {post["code"]: post["id"] for post in posts}
+    people, seen, left_out = [], set(), {}
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.DictReader(f))
+        for row in rows:
+            code, username = shortcode(row["post"]) or row["post"], row["username"].lstrip("@").lower()
+            comment = {"id": row["comment_id"].strip(), "username": username}
+            created = float(row["time"])
+            rule = next((rule for rule in config["rules"]
+                         if rule.get("post") and shortcode(rule["post"]) == code), None)
+            if not comment["id"].isdigit() or not username:
+                raise ValueError
+            if rule is None or code not in post_ids:
+                reason = "no active post in config.json"
+            elif created < time.time() - REPLY_WINDOW:
+                reason = "over 7 days old"
+            elif (username == get_info(db, "username").lower() or (code, username) in seen
+                    or already_messaged(db, post_ids[code], comment, rule["message"])):
+                reason = "already got the DM"
+            elif is_done(db, comment["id"]) and status_of(db, comment["id"]) != "skipped":
+                reason = "already on the waiting list, or tried before"
+            else:
+                seen.add((code, username))
+                people.append((comment, post_ids[code], code, created, rule))
+                continue
+            left_out[reason] = left_out.get(reason, 0) + 1
+    except OSError:
+        raise Stop(f"Couldn't open {path}.")
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise Stop("The list needs the columns post, username, time (in seconds) and comment_id.")
+    return sorted(people, key=lambda person: person[3]), left_out
+
+
+def answer_missed(db, config, path):
+    """Instagram leaves some comments out of what autodm can read, but a DM only needs the
+    comment's ID. Try one person first, then put the rest on the waiting list."""
+    people, left_out = read_missed(db, config, path)
+    for reason, count in left_out.items():
+        print(f"Leaving out {count}: {reason}")
+    if not people:
+        raise Stop("Nobody on the list needs a DM.")
+    comment, post_id, code, _, rule = people[0]
+    print(f"{len(people)} people to DM. The first is {name_of(comment)} on post {code}:\n\n{rule['message']}\n")
+    if input(f"DM {name_of(comment)} as a test? Type yes: ").strip().lower() != "yes":
+        raise Stop("Nothing was sent.")
+    if not deliver(db, load_token(db), get_info(db, "user_id"), comment, post_id, rule["message"].strip()):
+        set_status(db, comment["id"], "failed")
+        raise Stop("Instagram refused the test, so nobody else was DMed.")
+    print("Instagram accepted the DM.")
+    reply_publicly(db, config, load_token(db), comment)
+    rest = people[1:]
+    if not rest or input(f"DM the other {len(rest)} too? Type yes: ").strip().lower() != "yes":
+        raise Stop("Nobody else was DMed.")
+    with db:
+        db.executemany("""INSERT INTO comments
+            (id, post, person, status, time, username, keyword, code, created)
+            VALUES (?,?,?,'pending',?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET status='pending', due=0, keyword=excluded.keyword,
+            code=excluded.code, created=excluded.created""",
+                       [(person["id"], post_id, username_of(person), time.time(), username_of(person),
+                         rule["keywords"][0], code, created)
+                        for person, post_id, code, created, rule in rest])
+    print(f"{len(rest)} people are on the waiting list. If autodm is running, the first DMs go out "
+          "within a few minutes.")
+    return 0
+
+
 def send_to(db, config, text):
     """DM one chosen comment, even if it was posted before setup."""
     if not text.strip():
@@ -1031,8 +1106,8 @@ def run(db):
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     if (command not in ("setup", "check", "preview", "test", "run", "send", "limit", "catch-up",
-                        "hidden")
-            or len(sys.argv) != (3 if command == "send" else 2)):
+                        "hidden", "missed")
+            or len(sys.argv) != (3 if command in ("send", "missed") else 2)):
         print(__doc__)
         return 1
     db = open_db()
@@ -1054,6 +1129,8 @@ def main():
             find_hidden(db, config)
         elif command == "catch-up":
             return catch_up(db, config)
+        elif command == "missed":
+            return answer_missed(db, config, sys.argv[2])
         elif command == "send":
             return 0 if send_to(db, config, sys.argv[2]) else 1
         elif command == "preview":
