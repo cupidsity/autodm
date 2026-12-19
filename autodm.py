@@ -10,6 +10,7 @@ Uses Meta's official Instagram API. Needs Python 3.9+ and nothing else.
   python3 autodm.py send "some text"
                               DM the one comment from the last 7 days with that text
   python3 autodm.py catch-up  DM people who commented in the 7 days before setup
+  python3 autodm.py hidden    count comments Instagram is hiding, without sending anything
   python3 autodm.py limit     show what Instagram's real hourly DM limit looks like so far
   python3 autodm.py run       keep running and send DMs (Ctrl+C to stop)
 """
@@ -806,6 +807,67 @@ def explain(db, config):
             print(f'  {when} {name_of(c)} "{c.get("text")}": {why}')
 
 
+def read_every_way(token, post_id):
+    """Read a post's comments in each way Meta offers, following every page to the end.
+    An empty page isn't the end, because Meta removes hidden comments after picking a page."""
+    details = "id,text,timestamp,username,from,hidden"
+    ways = {
+        "normal": (f"{post_id}/comments", {"fields": details + ",replies{id}", "limit": 50}),
+        "small pages": (f"{post_id}/comments", {"fields": details, "limit": 10}),
+        "ids only": (f"{post_id}/comments", {"fields": "id", "limit": 50}),
+        "through the post": (post_id, {"fields": f"comments.limit(50){{{details}}}"}),
+    }
+    results = {}
+    for way, (path, params) in ways.items():
+        found, after, empty_pages = {}, None, 0
+        try:
+            for _ in range(100):
+                page_params = {**params, **({"after": after} if after else {})}
+                if after and path == post_id:
+                    page_params = {"fields": f"comments.limit(50).after({after}){{{details}}}"}
+                page = call("GET", path, token, page_params)
+                if path == post_id:
+                    page = page.get("comments", {})
+                found.update((comment["id"], comment) for comment in page.get("data", []))
+                empty_pages += not page.get("data")
+                following = page.get("paging", {}).get("cursors", {}).get("after")
+                if not following or following == after:
+                    break
+                after = following
+            results[way] = (found, f"{len(found)} comments, {empty_pages} empty pages")
+        except (ApiError, NoPermission) as e:
+            results[way] = (found, f"{len(found)} comments, then: {str(e).splitlines()[0]}")
+    return results
+
+
+def find_hidden(db, config):
+    """Compare Instagram's own comment count with the comments it lets autodm read."""
+    token = load_token(db)
+    posts, _ = watched_posts(token, get_info(db, "user_id"), config)
+    for post in posts:
+        total = call("GET", post["id"], token, {"fields": "comments_count"}).get("comments_count", 0)
+        results = read_every_way(token, post["id"])
+        comments = {}
+        for found, _ in results.values():
+            for comment_id, comment in found.items():
+                comments[comment_id] = {**comments.get(comment_id, {}), **comment}
+        replies = sum(len(comment.get("replies", {}).get("data", [])) for comment in comments.values())
+        log(f"Hidden check, post {post['code']}: Instagram counts {total}. Readable: "
+            f"{len(comments)} comments and {replies} replies. "
+            f"Not readable: {max(0, total - len(comments) - replies)}.")
+        for way, (_, summary) in results.items():
+            log(f"Hidden check, {way}: {summary}")
+        marked = [name_of(c) for c in comments.values() if c.get("hidden")]
+        log(f"Hidden check, readable but marked hidden: {', '.join(marked) or 'none'}")
+        missed = []
+        for comment in comments.values():
+            rule = find_rule(config["rules"], comment.get("text"), post["code"])
+            if (rule and person_of(comment) != get_info(db, "user_id")
+                    and not already_messaged(db, post["id"], comment, rule["message"])):
+                missed.append(f"{name_of(comment)} ({comment['timestamp'][:10]})")
+        log(f"Hidden check, readable with a keyword but no DM: {', '.join(missed) or 'none'}")
+
+
 def deliver(db, token, user_id, comment, post_id, message):
     try:
         call("POST", f"{user_id}/messages", token,
@@ -907,6 +969,12 @@ def follow_rewritten_history():
 
 def run(db):
     log(f"Watching comments on @{get_info(db, 'username')}. Press Ctrl+C to stop.")
+    if os.environ.get("INVOCATION_ID") and not get_info(db, "hidden_report"):
+        set_info(db, "hidden_report", "done")
+        try:
+            find_hidden(db, load_config())
+        except Exception as e:
+            log(f"Hidden check stopped: {type(e).__name__}")
     problem, pace, strikes = None, None, 0
     reported, reported_at = None, 0
     started_with = os.path.getmtime(__file__)
@@ -968,7 +1036,8 @@ def run(db):
 
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else ""
-    if (command not in ("setup", "check", "preview", "test", "run", "send", "limit", "catch-up")
+    if (command not in ("setup", "check", "preview", "test", "run", "send", "limit", "catch-up",
+                        "hidden")
             or len(sys.argv) != (3 if command == "send" else 2)):
         print(__doc__)
         return 1
@@ -987,6 +1056,8 @@ def main():
             raise Stop("Run this first: python3 autodm.py setup")
         if command == "run":
             run(db)
+        elif command == "hidden":
+            find_hidden(db, config)
         elif command == "catch-up":
             return catch_up(db, config)
         elif command == "send":
