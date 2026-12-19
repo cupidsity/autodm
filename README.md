@@ -137,6 +137,11 @@ Edit `config.json` and replace the example with your own:
 - **`max_dms_per_hour`** can stay at 750, the most autodm will send. Your real limit may be
   lower, and autodm slows down by itself when you get close to it. See
   [How many DMs you can send](#how-many-dms-you-can-send).
+- **`{name}`** in a message becomes the person's username, like "hi {name}!".
+- **`reply_to_one_in`** posts a public reply for about one person in that many. 1 replies to everyone.
+- **`quiet_hours`** with **`time_zone`** sends nothing during those hours, like `[1, 6]` and
+  `"America/New_York"` for 1 to 6 AM. Everyone waits until after.
+- **`max_dms_per_day`** caps a whole day. While autodm is starting slowly it uses its own daily cap.
 - Keywords ignore capitals and only match whole words: "LINK pls" works, "linked" doesn't.
 
 ## Part 4: Test it
@@ -363,6 +368,7 @@ and 35 public replies in an hour. Its app and its Page were both new. If that ha
 
 - autodm stops sending for 12 hours, then tries one DM. If it's still blocked, it waits another 12.
 - After that it sends up to 20 an hour on the first day, 30 on the second, 45 on the third, and so on.
+  It also caps the whole day, at 120 on the first, 180 on the second and 270 on the third.
 - Nobody is dropped from the waiting list unless Meta's 7 days run out.
 - Don't restart autodm to try sooner. It remembers the block, and more tries could make it longer.
 

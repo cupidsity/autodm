@@ -32,6 +32,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zoneinfo
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -513,7 +514,7 @@ def load_config():
         message = rule.get("message", "").strip()
         if not message:
             raise Stop(f"Rule {n} needs a message.")
-        if len(message.encode()) > 1000:
+        if len(message.replace("{name}", "@" + "n" * 30).encode()) > 1000:
             raise Stop(f"Rule {n}'s message is too long. Instagram allows 1000 bytes.")
         if rule.get("post") and not shortcode(rule["post"]):
             raise Stop(f"Rule {n}'s post should be a full Instagram post link.")
@@ -522,6 +523,16 @@ def load_config():
         raise Stop('"public_replies" needs to be a list of short texts, like ["Sent!"]')
     if int(config.get("check_every_seconds", 180)) < 15:
         raise Stop("check_every_seconds must be 15 or more.")
+    quiet = config.get("quiet_hours")
+    if quiet and not (isinstance(quiet, list) and len(quiet) == 2
+                      and all(isinstance(hour, int) and 0 <= hour <= 23 for hour in quiet)):
+        raise Stop('"quiet_hours" needs two hours from 0 to 23, like [1, 6] for 1 to 6 AM.')
+    try:
+        zoneinfo.ZoneInfo(config.get("time_zone", "UTC"))
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError, TypeError):
+        raise Stop('"time_zone" needs a name like "America/New_York".')
+    if int(config.get("reply_to_one_in", 1)) < 1:
+        raise Stop('"reply_to_one_in" must be 1 or more.')
     config["rules"] = [rule for rule in rules if not rule.get("paused")]
     return config
 
@@ -710,6 +721,22 @@ def slow_start(db):
     return min(META_MAX, int(20 * 1.5 ** min(days, 20)))
 
 
+def most_per_day(db, config):
+    """While starting slowly, also cap the whole day at 6 busy hours' worth."""
+    pace = slow_start(db)
+    most = pace * 6 if pace < META_MAX else META_MAX * 24
+    return min(most, int(config.get("max_dms_per_day", most)))
+
+
+def is_quiet(config):
+    """True during the hours when nothing should be sent, like [1, 6] for 1 to 6 AM."""
+    if not config.get("quiet_hours"):
+        return False
+    start, end = config["quiet_hours"]
+    hour = datetime.now(zoneinfo.ZoneInfo(config.get("time_zone", "UTC"))).hour
+    return start <= hour < end if start <= end else hour >= start or hour < end
+
+
 def seconds_between(db, config):
     """After a spam block, spread DMs out instead of sending them in a burst."""
     pace = slow_start(db)
@@ -782,6 +809,14 @@ def check_once(db, config, send=True, limit=None):
                 state["told"] = time.time()
                 log("Not sending anything until Meta's block is over. Trying again in "
                     f"{(blocked_until(db) - time.time()) / 3600:.1f} hours. {waiting(db)} waiting.")
+            break
+        if is_quiet(config) and not limit:
+            break
+        if sent_since(db, time.time() - DAY) >= most_per_day(db, config):
+            if time.time() - state["told"] > 6 * 3600:
+                state["told"] = time.time()
+                log(f"Sent {most_per_day(db, config)} DMs in the last 24 hours, which is the limit for "
+                    f"now. {waiting(db)} waiting. They'll go out later.")
             break
         most = allowed_per_hour(db, config)
         if sent_lately(db) >= most:
@@ -1119,6 +1154,8 @@ def find_page(db, token, user_id):
 
 def send_dm(db, token, user_id, comment, message):
     """Send through the Page if there is one. If Meta won't allow that, use the direct way."""
+    name = f"@{username_of(comment)}" if username_of(comment) else "there"
+    message = message.replace("{name}", name)
     body = {"recipient": {"comment_id": comment["id"]}, "message": {"text": message}}
     page, began = find_page(db, token, user_id), time.time()
     if page:
@@ -1201,6 +1238,8 @@ def deliver(db, token, user_id, comment, post_id, message):
 def reply_later(db, config, token, comment, now=False):
     """Wait a few minutes before the public reply, so each DM isn't followed by a comment
     within seconds."""
+    if not now and random.randrange(int(config.get("reply_to_one_in", 1))):
+        return
     wait = 0 if now else float(config.get("seconds_before_reply", 300))
     if wait <= 0:
         return reply_publicly(db, config, token, comment)
@@ -1212,7 +1251,7 @@ def reply_later(db, config, token, comment, now=False):
 def send_due_replies(db, config, token):
     for comment_id, username, due in db.execute(
             "SELECT id, username, due FROM replies WHERE due<=? ORDER BY due", (time.time(),)).fetchall():
-        if blocked_until(db):
+        if blocked_until(db) or is_quiet(config):
             return
         with db:  # removed first, so a crash can't post the same reply twice
             db.execute("DELETE FROM replies WHERE id=?", (comment_id,))
