@@ -387,7 +387,9 @@ function fillSetup() {
   $("#token-link").href = `https://github.com/settings/personal-access-tokens/new?${token}`;
   $("#repo-name").textContent = setup.repo;
   $("#privacy-link").textContent = `${location.origin}/privacy`;
-  $("#server-command").textContent = `git clone https://github.com/${setup.repo}.git && bash ${setup.repo.split("/")[1]}/setup.sh`;
+  const folder = setup.repo.split("/")[1];
+  // works the first time and when it's run again
+  $("#server-command").textContent = `{ git -C ${folder} pull -q 2>/dev/null || git clone -q https://github.com/${setup.repo}.git; } && bash ${folder}/setup.sh`;
 }
 
 for (const button of document.querySelectorAll("[data-copy]"))
