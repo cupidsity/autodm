@@ -613,10 +613,18 @@ def catch_up(db, config):
     return 0
 
 
+def limit_name(db):
+    """Page DMs and direct DMs have separate limits at Meta, so what autodm learned about one
+    doesn't slow down the other."""
+    page = find_page(db, load_token(db), get_info(db, "user_id"))
+    return "page_learned" if page else "learned"
+
+
 def allowed_per_hour(db, config):
     """Your own limit, or less for a while if Instagram said that was too many."""
     most = min(int(config.get("max_dms_per_hour", META_MAX)), META_MAX)
-    learned, when = get_info(db, "learned_limit"), get_info(db, "learned_at")
+    route = limit_name(db)
+    learned, when = get_info(db, f"{route}_limit"), get_info(db, f"{route}_at")
     if not learned:
         return most
     hours = (time.time() - float(when)) / 3600
@@ -1009,7 +1017,6 @@ def send_dm(db, token, user_id, comment, message):
                 set_info(db, "dm_route", "page")
                 with db:
                     db.execute("DELETE FROM dm_usage")
-                    db.execute("DELETE FROM info WHERE key IN ('learned_limit', 'learned_at')")
                 log("Sending DMs through your Facebook Page, which has a bigger limit.")
             return
     call("POST", f"{user_id}/messages", token, body=body)
@@ -1025,8 +1032,9 @@ def deliver(db, token, user_id, comment, post_id, message):
         if getattr(e, "rate_limited", False):
             # Meta's real limit is lower than expected, so aim under it from now on
             lately = sent_since(db, time.time() - 3600)
-            set_info(db, "learned_limit", max(20, int(lately * 0.8)))
-            set_info(db, "learned_at", time.time())
+            route = limit_name(db)
+            set_info(db, f"{route}_limit", max(20, int(lately * 0.8)))
+            set_info(db, f"{route}_at", time.time())
             note_dm_usage(db, refused=True)
             raise
         worked_before = sent_since(db, 0)
