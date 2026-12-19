@@ -1,10 +1,12 @@
 name: copy to cupid-platform
 
-# sends every change on main to sites/autodm in cupid-platform. edits made over there come back
+# sends changes in web/ on main to sites/autodm in cupid-platform. edits made over there come back
 # here by themselves. it does nothing until PLATFORM_KEY is set ("npm run connect" over there).
 on:
   push:
     branches: [main]
+    # saving a post on the dashboard only changes config.json, which has nothing to copy
+    paths: ["web/**"]
   workflow_dispatch:
 
 permissions:
