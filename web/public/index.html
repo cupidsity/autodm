@@ -3,80 +3,87 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#241a22">
+  <meta name="theme-color" content="#123c41">
   <meta name="robots" content="noindex">
   <title>autodm</title>
-  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="cat" role="img" aria-label="a little pixel cat"></div>
-    <div class="title">
-      <h1>autodm</h1>
-      <p id="summary">your auto replies</p>
+    <div class="wrap">
+      <div class="title">
+        <h1>autodm</h1>
+        <p id="summary">Your auto replies</p>
+      </div>
+      <button id="logout" class="on-dark" type="button" hidden>Log out</button>
+      <button id="add" class="on-dark filled" type="button" hidden>Add a post</button>
     </div>
-    <button id="logout" class="quiet" type="button" hidden>log out</button>
   </header>
 
-  <main>
-    <form id="login" class="panel" hidden>
-      <label for="password">password</label>
+  <main class="wrap">
+    <form id="login" class="sheet" hidden>
+      <label for="password">Password</label>
       <input id="password" type="password" autocomplete="current-password" required>
-      <button type="submit">log in</button>
       <p class="error" role="alert"></p>
+      <button class="primary" type="submit">Log in</button>
     </form>
 
     <section id="dashboard" hidden>
-      <button id="add" type="button">add a post</button>
-      <p id="empty" class="empty" hidden>No posts yet. Add one, and people who comment your keyword will get your DM.</p>
-      <ul id="posts"></ul>
+      <p id="empty" class="sheet" hidden>No posts yet. Add one, and people who comment your keyword will get your DM.</p>
+      <ul id="posts" class="sheet"></ul>
     </section>
 
-    <p id="problem" class="problem" role="alert" hidden></p>
-    <noscript><p class="problem">Turn on JavaScript to use the dashboard.</p></noscript>
+    <p id="problem" role="alert" hidden></p>
+    <noscript><p>Turn on JavaScript to use the dashboard.</p></noscript>
   </main>
 
   <p id="toast" role="status"></p>
 
   <template id="post-template">
-    <li class="panel post">
+    <li class="post">
       <div class="bar">
         <button class="open" type="button" aria-expanded="false">
-          <span class="name"></span>
-          <span class="detail"></span>
+          <span class="heading">
+            <span class="name"></span>
+            <span class="detail"></span>
+          </span>
+          <span class="flow">
+            <span class="chips"></span>
+            <svg class="arrow" viewBox="0 0 28 12" aria-hidden="true"><path d="M1 6h25M21 1l5 5-5 5"/></svg>
+            <span class="excerpt"></span>
+          </span>
         </button>
-        <button class="pause small" type="button"></button>
+        <button class="pause" type="button" role="switch"></button>
       </div>
       <form class="editor" hidden novalidate>
         <div class="fields">
-          <label>name <small>only you see this</small>
-            <input name="name" maxlength="80" placeholder="holiday photobooth">
+          <label>Name <small>Only shown here</small>
+            <input name="name" maxlength="80" placeholder="Spring giveaway">
           </label>
-          <label>instagram post link <small>leave empty for all recent posts</small>
+          <label>Instagram post link <small>Leave empty for all recent posts</small>
             <input name="post" type="url" inputmode="url" placeholder="https://www.instagram.com/p/...">
           </label>
-          <label>keywords <small>separate with commas</small>
-            <input name="keywords" autocapitalize="none" placeholder="link, code">
+          <label>Keywords <small>Separate with commas</small>
+            <input name="keywords" autocapitalize="none" placeholder="link, guide">
           </label>
-          <label>DM
-            <textarea name="message" rows="6" placeholder="here you go! ♡"></textarea>
-            <small class="count"></small>
+          <label>DM <small class="count"></small>
+            <textarea name="message" rows="6" placeholder="Here you go!"></textarea>
           </label>
         </div>
-        <div class="preview" aria-label="preview">
-          <p class="where">comments</p>
-          <p class="comment"><b>someone</b> <span class="p-keyword"></span></p>
-          <p class="comment reply"><b>you</b> sent! ♡</p>
-          <p class="where">their DMs</p>
-          <p class="dm p-message"></p>
+        <div class="preview" aria-label="Preview">
+          <p class="where">On your post</p>
+          <p class="bubble comment p-keyword"></p>
+          <p class="bubble reply">Sent!</p>
+          <p class="where">In their DMs</p>
+          <p class="bubble dm p-message"></p>
         </div>
         <p class="error" role="alert"></p>
         <div class="actions">
-          <button class="save" type="submit">save</button>
-          <button class="save-draft small" type="button">save draft</button>
-          <button class="cancel small" type="button">cancel</button>
-          <button class="delete small" type="button">delete</button>
+          <button class="save primary" type="submit">Save</button>
+          <button class="save-draft" type="button">Save draft</button>
+          <button class="cancel" type="button">Cancel</button>
+          <button class="delete" type="button">Delete</button>
         </div>
       </form>
     </li>

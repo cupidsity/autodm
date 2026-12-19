@@ -47,8 +47,9 @@ function show(loggedIn) {
   $("#login").hidden = loggedIn;
   $("#dashboard").hidden = !loggedIn;
   $("#logout").hidden = !loggedIn;
+  $("#add").hidden = !loggedIn;
   if (!loggedIn) {
-    $("#summary").textContent = "your auto replies";
+    $("#summary").textContent = "Your auto replies";
     $("#password").focus();
   }
 }
@@ -94,7 +95,7 @@ async function save(next, done, draftId) {
   }
 }
 
-const GREETING = "here you go! ♡\n\n";
+const GREETING = "Here you go!\n\n";
 
 const words = (text, by) => text.split(by).map((word) => word.trim()).filter(Boolean);
 
@@ -125,16 +126,27 @@ function card(rule, index, draftId) {
   const isNew = index === -1;
   const error = $(".error", form);
 
-  const place = rule.post ? rule.post.replace(/^https:\/\/(www\.)?instagram\.com/, "").replace(/\/$/, "") : "all recent posts";
-  $(".name", item).textContent = isNew && !draftId ? "new post" : rule.name || (draftId ? "untitled" : place);
-  $(".detail", item).textContent = draftId ? "draft, not live yet" : isNew ? "" : `${rule.paused ? "paused" : "on"}, replies to “${(rule.keywords || []).join("”, “")}”${rule.name ? ` on ${place}` : ""}`;
+  const place = rule.post ? rule.post.replace(/^https:\/\/(www\.)?instagram\.com/, "").replace(/\/$/, "") : "All recent posts";
+  $(".name", item).textContent = isNew && !draftId ? "New post" : rule.name || (draftId ? "Untitled" : place);
+  const status = draftId ? "Draft, not live yet" : rule.paused ? "Paused" : "";
+  $(".detail", item).textContent = isNew && !draftId ? "" : [status, rule.name && !draftId && place].filter(Boolean).join(", ");
   item.classList.toggle("paused", Boolean(rule.paused));
-  pause.textContent = rule.paused ? "turn on" : "pause";
+  pause.setAttribute("aria-checked", !rule.paused);
+  pause.setAttribute("aria-label", `Reply to ${rule.name || place}`);
+
+  $(".flow", item).hidden = isNew && !draftId;
+  $(".chips", item).replaceChildren(...(rule.keywords || []).slice(0, 3).map((keyword) => {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = keyword;
+    return chip;
+  }));
+  $(".excerpt", item).textContent = rule.message || "No DM yet";
   item.classList.toggle("draft", Boolean(draftId));
   pause.hidden = isNew;
   remove.hidden = isNew && !draftId;
   $(".save-draft", form).hidden = !isNew;
-  if (isNew) $(".save", form).textContent = "go live";
+  if (isNew) $(".save", form).textContent = "Go live";
 
   const fill = () => {
     form.elements.name.value = rule.name || "";
@@ -199,7 +211,7 @@ function card(rule, index, draftId) {
   remove.addEventListener("click", () => {
     if (!remove.classList.contains("sure")) {
       remove.classList.add("sure");
-      remove.textContent = "delete for good?";
+      remove.textContent = "Delete for good?";
       return;
     }
     if (draftId) {

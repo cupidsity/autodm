@@ -1,8 +1,8 @@
-# autodm ♡
+# autodm
 
 Comment "link" on an Instagram post, get a DM with the link. autodm does this for your
 own account using Meta's official Instagram API. It also replies under the comment
-with something like "sent! ♡".
+with something like "Sent!".
 
 - Free, with no monthly subscription
 - One Python file, nothing to install besides Python 3.9+
@@ -68,7 +68,7 @@ that option, and you don't need it.
 
 ### 5. Publish the app
 
-1. Edit `PRIVACY.md`: replace **@cupidbity** with your account, and update the date.
+1. Edit `PRIVACY.md`: replace **@your_account** with your account, and update the date.
    Push it to your fork, and make sure the page opens in a private browser window.
 2. In your app, open **App settings > Basic** and paste that page's link into
    **Privacy Policy URL**. Add an icon and category if it asks (`icon.png` is 1024 x 1024).
@@ -94,7 +94,7 @@ Edit `config.json` and replace the example with your own:
   "rules": [
     {
       "keywords": ["link"],
-      "message": "here you go! ♡\n\nhttps://example.com",
+      "message": "Here you go!\n\nhttps://example.com",
       "post": "https://www.instagram.com/p/ABC123/"
     }
   ],
@@ -108,7 +108,7 @@ Edit `config.json` and replace the example with your own:
 - **`post`** limits a rule to one post. Use the full link with `/p/` or `/reel/` in it,
   not a `/share/` link. Leave it out to cover all your recent posts.
 - **Several posts** can use the same keyword. Add one rule per post.
-- **Public replies** like "sent! ♡" are the same for every post. Change the list called
+- **Public replies** like "Sent!" are the same for every post. Change the list called
   `PUBLIC_REPLIES` at the top of `autodm.py`, or empty it to turn them off.
 - **`check_every_seconds`** is how often it looks for comments. Checking less often leaves
   more room for other requests. With more than 5 posts it checks every 5 minutes.
@@ -316,3 +316,4 @@ skips public replies, and at 90% it waits 15 minutes.
 - `token.txt` and `history.db` are kept out of Git. Never upload them.
 
 Not affiliated with Meta or Instagram. Released under the [MIT License](LICENSE).
+The dashboard's font, Familjen Grotesk, is under the [SIL Open Font License](web/public/fonts/OFL.txt).

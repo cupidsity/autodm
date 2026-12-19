@@ -30,14 +30,13 @@ from datetime import datetime
 # Posted under the comment once the DM goes out, picked at random.
 # Change these to whatever sounds like you, or leave the list empty for none.
 PUBLIC_REPLIES = [
-    "sent! ♡",
-    "dm! ♡",
-    "check your dms! ♡",
-    "just sent it! ♡",
-    "sent it over! ♡",
-    "it's in your dms! ♡",
-    "dm'd you! ♡",
-    "on its way! ♡",
+    "Sent!",
+    "Just sent it!",
+    "Check your DMs!",
+    "Sent it over!",
+    "It's in your DMs!",
+    "DM sent!",
+    "On its way!",
 ]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
