@@ -1,5 +1,6 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 let rules = [];
+let replies = [];
 let sha = null;
 let busy = false;
 let view = "all";
@@ -10,6 +11,7 @@ const VIEWS = {
   on: ["On", "Nothing is on right now."],
   paused: ["Paused", "Nothing is paused."],
   draft: ["Drafts", "No drafts in this browser."],
+  settings: ["Settings", ""],
   setup: ["Set up", ""],
 };
 
@@ -83,8 +85,9 @@ async function load() {
     show(true);
     fillSetup();
     if (setup.hasToken) {
-      ({ rules, sha } = await api("posts"));
+      ({ rules, replies, sha } = await api("posts"));
       render();
+      fillReplies();
     }
     if (!setup.hasToken || (!rules.length && readProgress().done.length < STEPS.length)) showView("setup");
   } catch (error) {
@@ -93,13 +96,13 @@ async function load() {
   }
 }
 
-async function save(next, done, draftId) {
+async function save(changes, done, draftId) {
   if (busy) return;
   busy = true;
   try {
-    ({ rules, sha } = await api("posts", "PUT", { rules: next, sha }));
+    ({ rules, replies, sha } = await api("posts", "PUT", { ...changes, sha }));
     if (draftId) removeDraft(draftId);
-    render();
+    if (changes.rules) render();
     toast(`${done} Your server picks it up within 5 minutes.`);
   } catch (error) {
     if (error.status === 401) show(false);
@@ -123,9 +126,15 @@ function read(form) {
   };
 }
 
+function showReply(bubble) {
+  bubble.textContent = replies[0] || "";
+  bubble.hidden = !replies.length;
+}
+
 function preview(form) {
   const draft = read(form);
   $(".p-keyword", form).textContent = draft.keywords[0] || "your keyword";
+  showReply($(".reply", form));
   $(".p-message", form).textContent = draft.message || "Your DM shows up here.";
   const left = 1000 - new TextEncoder().encode(draft.message).length;
   $(".count", form).textContent = left < 0 ? `${-left} too long` : left < 200 ? `${left} left` : "";
@@ -179,7 +188,7 @@ function card(rule, index, draftId) {
     button.disabled = true;
     error.textContent = "";
     try {
-      await save(next, done, publishedDraft);
+      await save({ rules: next }, done, publishedDraft);
     } catch (failure) {
       toggle(true);
       error.textContent = failure.message;
@@ -243,10 +252,12 @@ function card(rule, index, draftId) {
   return item;
 }
 
+const OTHER_PAGES = ["settings", "setup"];
+
 function empty() {
   const items = [...$("#posts").children];
   for (const item of items) item.hidden = ![view, "new"].includes(item.dataset.state) && view !== "all";
-  $("#empty").hidden = view === "setup" || items.some((item) => !item.hidden);
+  $("#empty").hidden = OTHER_PAGES.includes(view) || items.some((item) => !item.hidden);
   $("#empty").textContent = VIEWS[view][1];
 }
 
@@ -254,8 +265,9 @@ function showView(name) {
   view = name;
   $("#view-title").textContent = VIEWS[name][0];
   $("#setup").hidden = name !== "setup";
-  $("#posts").hidden = $("#stats").hidden = name === "setup";
-  $("#add").hidden = !setup.hasToken || name === "setup";
+  $("#settings").hidden = name !== "settings";
+  $("#posts").hidden = $("#stats").hidden = OTHER_PAGES.includes(name);
+  $("#add").hidden = !setup.hasToken || OTHER_PAGES.includes(name);
   if (name === "setup") showStep(nextStep());
   for (const button of document.querySelectorAll("[data-view]")) {
     if (button.dataset.view === name) button.setAttribute("aria-current", "true");
@@ -263,6 +275,59 @@ function showView(name) {
   }
   empty();
 }
+
+function countReplies() {
+  $("#no-replies").hidden = $("#replies").children.length > 0;
+}
+
+function replyRow(text) {
+  const row = document.createElement("li");
+  const input = document.createElement("input");
+  const remove = document.createElement("button");
+  input.value = text;
+  input.maxLength = 300;
+  input.setAttribute("aria-label", "Reply");
+  remove.type = "button";
+  remove.textContent = "Remove";
+  remove.setAttribute("aria-label", `Remove ${text || "this reply"}`);
+  remove.addEventListener("click", () => {
+    row.remove();
+    countReplies();
+    $("#add-reply").focus();
+  });
+  row.append(input, remove);
+  return row;
+}
+
+function fillReplies() {
+  $("#replies").replaceChildren(...replies.map(replyRow));
+  $("#settings .error").textContent = "";
+  countReplies();
+}
+
+$("#add-reply").addEventListener("click", () => {
+  const row = replyRow("");
+  $("#replies").append(row);
+  countReplies();
+  $("input", row).focus();
+});
+$("#settings .cancel").addEventListener("click", fillReplies);
+$("#settings").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("#settings .save");
+  const error = $("#settings .error");
+  button.disabled = true;
+  error.textContent = "";
+  try {
+    await save({ replies: [...document.querySelectorAll("#replies input")].map((input) => input.value) }, "Saved.");
+    fillReplies();
+    document.querySelectorAll("#posts .reply").forEach(showReply);
+  } catch (failure) {
+    error.textContent = failure.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 const STEPS = [...document.querySelectorAll(".step")];
 const PROGRESS_KEY = "autodm_setup";

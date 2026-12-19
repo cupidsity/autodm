@@ -34,7 +34,7 @@ async function request(method, env, body) {
   }
   if (response.ok) return response.json();
   if (response.status === 409 || response.status === 422) {
-    const conflict = new GitHubError("Your posts were changed somewhere else. Reload the page, then make your change again.");
+    const conflict = new GitHubError("Your posts or replies were changed somewhere else. Reload the page, then make your change again.");
     conflict.status = 409;
     throw conflict;
   }
@@ -57,7 +57,7 @@ export async function load(env) {
 
 export async function save(config, sha, env) {
   const saved = await request("PUT", env, {
-    message: "Update posts from the dashboard",
+    message: "Update autodm from the dashboard",
     content: toBase64(`${JSON.stringify(config, null, 2)}\n`),
     sha,
   });

@@ -46,4 +46,13 @@ function cleanRules(input) {
   });
 }
 
-module.exports = { cleanRules, RuleError };
+function cleanReplies(input) {
+  if (!Array.isArray(input)) throw new RuleError("That list of replies isn't valid.");
+  const replies = cleanList(input);
+  if (replies.length > 50) throw new RuleError("Keep it to 50 replies or fewer.");
+  const long = replies.find((reply) => reply.length > 300);
+  if (long) throw new RuleError(`"${long.slice(0, 30)}..." is too long. Keep each reply under 300 characters.`);
+  return replies;
+}
+
+module.exports = { cleanRules, cleanReplies, RuleError };

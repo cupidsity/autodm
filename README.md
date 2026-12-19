@@ -108,8 +108,9 @@ Edit `config.json` and replace the example with your own:
 - **`post`** limits a rule to one post. Use the full link with `/p/` or `/reel/` in it,
   not a `/share/` link. Leave it out to cover all your recent posts.
 - **Several posts** can use the same keyword. Add one rule per post.
-- **Public replies** like "sent! ♡" are the same for every post. Change the list called
-  `PUBLIC_REPLIES` at the top of `autodm.py`, or empty it to turn them off.
+- **Public replies** are posted under a comment only after that person's DM is sent. Change
+  the list in your dashboard under **Settings**, or edit `public_replies` in `config.json`.
+  Remove them all to only send DMs.
 - **`check_every_seconds`** is how often it looks for comments. Checking less often leaves
   more room for other requests. With more than 5 posts it checks every 5 minutes.
 - **`max_dms_per_hour`** can stay at 750, the most autodm will send. Your real limit may be
