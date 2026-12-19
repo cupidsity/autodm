@@ -65,7 +65,7 @@ Check that the commenter didn't delete the chat.""" + WAIT_HELP
 # frees up in minutes. Meta reports both along with its replies.
 usage = {"percent": 0, "wait": 0}
 used = {}  # the same, per kind of request, because DMs have a limit of their own
-calls_used = {}  # only the share of calls, without the time they took
+highest_used = {}  # whichever of Meta's meters is highest: calls, computing time or total time
 usage_kinds = {}  # which of Meta's limits each request counted toward
 SLOW_DOWN = 70  # check less often and skip public replies, to save calls for DMs
 NEARLY_OUT = 90  # stop and wait
@@ -109,7 +109,7 @@ def log(text):
 # ---------- Instagram API ----------
 
 def read_usage(headers, what=""):
-    percents, waits, calls = [], [0], []
+    percents, waits = [], [0]
     for name in ("X-App-Usage", "X-Business-Use-Case-Usage"):
         try:
             data = json.loads(headers.get(name) or "{}")
@@ -117,8 +117,6 @@ def read_usage(headers, what=""):
             for group in groups:
                 percents += [float(group[k]) for k in
                              ("call_count", "total_time", "total_cputime") if k in group]
-                if "call_count" in group:
-                    calls.append(float(group["call_count"]))
                 waits.append(float(group.get("estimated_time_to_regain_access") or 0))
         except (ValueError, TypeError, AttributeError, KeyError):
             continue
@@ -132,7 +130,7 @@ def read_usage(headers, what=""):
         pass
     if what:
         usage_kinds[what] = ", ".join(kinds) or "not reported"
-    calls_used[what] = max(calls, default=None)
+    highest_used[what] = max(percents, default=None)
     if percents:
         usage["percent"], usage["wait"] = max(percents), max(waits)
         if what:
@@ -366,7 +364,7 @@ def sent_since(db, when):
 
 def note_dm_usage(db, refused=False):
     """Save Meta's figure after each DM, to work out the real limit."""
-    percent = calls_used.get("sending DMs")
+    percent = highest_used.get("sending DMs")
     if percent is None and not refused:
         return
     sent = sent_since(db, time.time() - 3600)
@@ -951,6 +949,7 @@ def find_hidden(db, config):
 
 
 def deliver(db, token, user_id, comment, post_id, message):
+    began = time.time()
     try:
         call("POST", f"{user_id}/messages", token,
              body={"recipient": {"comment_id": comment["id"]}, "message": {"text": message}})
@@ -981,8 +980,12 @@ def deliver(db, token, user_id, comment, post_id, message):
         log(f"DM to {name_of(comment)} failed, " + ("giving up" if hopeless else
             f"trying again in {wait // 60} minutes") + f": {reason}")
         return False
+    took = time.time() - began
     record(db, comment, post_id, "sent", message)
     note_dm_usage(db)
+    links = len(re.findall(r"https?://", message))
+    log(f"DM timing: {took:.1f} seconds, {links} link(s), {len(message)} characters, "
+        f"{percent_used('sending DMs'):.0f}% of the DM limit used")
     return True
 
 
