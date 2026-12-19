@@ -39,7 +39,7 @@ DAY = 86400
 REPLY_WINDOW = 7 * DAY - 600  # Meta allows 7 days; stop 10 minutes early
 META_MAX = 750  # DMs to commenters per hour that Meta's docs allow (December 2026)
 BATCH = 50  # DMs per pass, so new settings are picked up during a busy spell
-FULL_LOOK = 12 * 3600  # how often to reread a week of comments, to catch any missed
+FULL_LOOK = 12 * 3600  # how often to reread a whole week even when Meta's limit runs low
 # Meta says these can't work (a deleted comment, or someone who blocks DMs), so try
 # only twice. Any other error is retried until the 7 days run out.
 HOPELESS = {2534025, 2534022, 2534014}
@@ -269,9 +269,12 @@ def new_comments(token, db, post_id, cutoff, everything=False):
         recent = [c for c in page.get("data", []) if comment_time(c) >= cutoff]
         fresh = [c for c in recent if not is_done(db, c["id"])]
         found += fresh
-        after = page.get("paging", {}).get("cursors", {}).get("after")
-        if not after or not (recent if everything else fresh):
+        following = page.get("paging", {}).get("cursors", {}).get("after")
+        # Instagram drops comments after picking a page, so an empty one isn't the end
+        if not following or following == after or (
+                page.get("data") and not (recent if everything else fresh)):
             break
+        after = following
     return found
 
 
@@ -473,13 +476,14 @@ def watched_posts(token, user_id, config):
 
 
 def find_match(rules, text, code):
-    """Whole-word match, ignoring case. Rules for a specific post win.
+    """Whole-word match, ignoring case and stretched endings like "linkkk". Rules for a
+    specific post win.
     Returns the rule and the keyword that matched."""
     for rule in sorted(rules, key=lambda r: not r.get("post")):
         if rule.get("post") and shortcode(rule["post"]) != code:
             continue
         for word in filter(None, rule["keywords"]):
-            if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text or "", re.IGNORECASE):
+            if re.search(rf"(?<!\w){re.escape(word)}{re.escape(word[-1])}*(?!\w)", text or "", re.IGNORECASE):
                 return rule, word
     return None, ""
 
@@ -535,7 +539,10 @@ def look_for_comments(db, token, config, save=True, older=False, skip=frozenset(
     cutoff = max(0 if older else float(get_info(db, "started")), time.time() - REPLY_WINDOW)
     if save:
         recheck_skipped(db, config["rules"])
-    everything = older or time.time() - float(get_info(db, "full_look") or 0) > FULL_LOOK
+    # Instagram's list changes: a comment can be missing at first, show up hours later on an
+    # older page, then vanish. So read every page each time, unless Meta's limit is running low.
+    overdue = time.time() - float(get_info(db, "full_look") or 0) > FULL_LOOK
+    everything = older or overdue or percent_used("checking comments", "finding posts") < SLOW_DOWN
     posts, missing = watched_posts(token, user_id, config)
     state["posts"] = len(posts)
     for code in missing:
