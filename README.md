@@ -254,6 +254,8 @@ everyone out.
 
 - Adding a post also answers people who already commented your keyword in the last 7 days,
   as long as it was after you ran `setup`.
+- Changing keywords does too, so people who commented the new keyword before you added it
+  still get their DM. So does turning a paused post back on.
 - After using the dashboard, run `git pull` on your computer before editing files there.
 - If your repo is public, your posts, keywords and DM text are public too.
 - Not ready to publish? **Save draft** keeps a post in that browser only. It isn't live, isn't

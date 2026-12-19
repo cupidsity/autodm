@@ -519,12 +519,27 @@ def load_token(db):
 
 # ---------- main work ----------
 
+def recheck_skipped(db, rules):
+    """When the posts or keywords change, look again at comments that matched nothing before."""
+    current = json.dumps(sorted([shortcode(rule["post"]) if rule.get("post") else "",
+                                 sorted(word.lower() for word in rule["keywords"])]
+                                for rule in rules))
+    if get_info(db, "keywords") == current:
+        return
+    with db:
+        db.execute("DELETE FROM comments WHERE status='skipped' AND keyword=''")
+    set_info(db, "full_look", 0)
+    set_info(db, "keywords", current)
+
+
 def look_for_comments(db, token, config, save=True, older=False):
     """Put everyone who commented a keyword on the waiting list. A post's comments are
     saved together, so stopping halfway can't leave any out."""
     user_id, username = get_info(db, "user_id"), get_info(db, "username")
     cutoff = max(0 if older else float(get_info(db, "started")), time.time() - REPLY_WINDOW)
     skip = set(config.get("catch_up_skip", [])) if older else set()
+    if save:
+        recheck_skipped(db, config["rules"])
     everything = older or time.time() - float(get_info(db, "full_look") or 0) > FULL_LOOK
     posts, missing = watched_posts(token, user_id, config)
     state["posts"] = len(posts)
