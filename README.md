@@ -321,6 +321,22 @@ gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && python3 a
 
 You'll get a test message right away. If the server itself is off, it can't send an alert.
 
+### Check on it with /status
+
+Type `/status` in your Discord server to see how many DMs are waiting, how many went out, and whether
+autodm is running. Only you can use it, and only you see the answer.
+
+1. In the [Discord developer portal](https://discord.com/developers/applications), click **New
+   Application** and name it.
+2. Open **Bot**, turn off **Public Bot**, then click **Reset Token** and copy the token.
+3. Open **OAuth2**, tick `bot` and `applications.commands`, then open the link at the bottom and add
+   the bot to your server. It doesn't need any permissions.
+4. Run this in Cloud Shell and paste the token when it asks:
+
+```
+gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && bash discord-setup.sh" -- -t
+```
+
 ## When Instagram hides comments
 
 **Use a different keyword for each post, and skip common ones like "link".** When a lot of people

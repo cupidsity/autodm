@@ -1,5 +1,7 @@
 token.txt
 discord.txt
+discord-bot.txt
+.venv/
 history.db*
 __pycache__/
 .DS_Store
