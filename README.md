@@ -316,4 +316,4 @@ skips public replies, and at 90% it waits 15 minutes.
 - `token.txt` and `history.db` are kept out of Git. Never upload them.
 
 Not affiliated with Meta or Instagram. Released under the [MIT License](LICENSE).
-The dashboard's font, Familjen Grotesk, is under the [SIL Open Font License](web/public/fonts/OFL.txt).
+The dashboard's font, Inter, is under the [SIL Open Font License](web/public/fonts/OFL.txt).

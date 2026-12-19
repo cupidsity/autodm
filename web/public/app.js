@@ -2,6 +2,14 @@ const $ = (selector, root = document) => root.querySelector(selector);
 let rules = [];
 let sha = null;
 let busy = false;
+let view = "all";
+
+const VIEWS = {
+  all: ["All posts", "No posts yet. Add one, and people who comment your keyword will get your DM."],
+  on: ["On", "Nothing is on right now."],
+  paused: ["Paused", "Nothing is paused."],
+  draft: ["Drafts", "No drafts in this browser."],
+};
 
 // drafts stay in this browser: config.json is public on github, and an unfinished post shouldn't be
 const DRAFTS_KEY = "autodm_drafts";
@@ -47,9 +55,8 @@ function show(loggedIn) {
   $("#login").hidden = loggedIn;
   $("#dashboard").hidden = !loggedIn;
   $("#logout").hidden = !loggedIn;
-  $("#add").hidden = !loggedIn;
+  $("#sidebar").hidden = !loggedIn;
   if (!loggedIn) {
-    $("#summary").textContent = "Your auto replies";
     $("#password").focus();
   }
 }
@@ -143,6 +150,7 @@ function card(rule, index, draftId) {
   }));
   $(".excerpt", item).textContent = rule.message || "No DM yet";
   item.classList.toggle("draft", Boolean(draftId));
+  item.dataset.state = draftId ? "draft" : isNew ? "new" : rule.paused ? "paused" : "on";
   pause.hidden = isNew;
   remove.hidden = isNew && !draftId;
   $(".save-draft", form).hidden = !isNew;
@@ -198,6 +206,7 @@ function card(rule, index, draftId) {
     }
     item.replaceWith(card(draft, -1, draft.id));
     summarize();
+    empty();
     toast("Draft saved in this browser. It's not live yet.");
   });
   $(".cancel", form).addEventListener("click", () => {
@@ -228,14 +237,29 @@ function card(rule, index, draftId) {
 }
 
 function empty() {
-  $("#empty").hidden = $("#posts").children.length > 0;
+  const items = [...$("#posts").children];
+  for (const item of items) item.hidden = ![view, "new"].includes(item.dataset.state) && view !== "all";
+  $("#empty").hidden = items.some((item) => !item.hidden);
+  $("#empty").textContent = VIEWS[view][1];
+}
+
+function showView(name) {
+  view = name;
+  $("#view-title").textContent = VIEWS[name][0];
+  for (const button of document.querySelectorAll("[data-view]")) {
+    if (button.dataset.view === name) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  }
+  empty();
 }
 
 function summarize() {
-  const on = rules.filter((rule) => !rule.paused).length;
-  const draftCount = readDrafts().length;
-  const draftText = draftCount ? `, ${draftCount} draft${draftCount === 1 ? "" : "s"}` : "";
-  $("#summary").textContent = `${on} on, ${rules.length - on} paused${draftText}`;
+  const live = rules.filter((rule) => !rule.paused);
+  const keywords = live.flatMap((rule) => rule.keywords || []).map((keyword) => keyword.toLowerCase());
+  $("#stat-on").textContent = live.length;
+  $("#stat-paused").textContent = rules.length - live.length;
+  $("#stat-drafts").textContent = readDrafts().length;
+  $("#stat-keywords").textContent = new Set(keywords).size;
 }
 
 function render() {
@@ -246,6 +270,9 @@ function render() {
   );
   empty();
 }
+
+for (const button of document.querySelectorAll("[data-view]"))
+  button.addEventListener("click", () => showView(button.dataset.view));
 
 $("#add").addEventListener("click", () => {
   const list = $("#posts");
