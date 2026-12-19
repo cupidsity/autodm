@@ -173,6 +173,26 @@ textarea { resize: vertical; }
 .error:empty { display: none; }
 #problem { max-width: 1080px; margin: 16px auto 0; }
 
+#setup, #setup ol { margin: 0; padding: 0; list-style: none; }
+#setup { display: grid; gap: 12px; margin-top: 20px; counter-reset: step; }
+#setup > li { max-width: 820px; padding: 22px 24px; counter-increment: step; }
+#setup > li > h2::before { content: counter(step) ". "; }
+#setup ol { padding-left: 22px; list-style: lower-alpha; }
+#setup p, #setup ol li { margin-top: 10px; max-width: 72ch; }
+h2 { margin: 0; font-size: 17px; font-weight: 600; }
+a { color: inherit; text-underline-offset: 3px; }
+code { padding: 2px 6px; border-radius: 6px; background: var(--comment); font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.copy { display: flex; align-items: center; gap: 8px; }
+.copy code { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px; }
+.copy button { flex: none; background: var(--comment); }
+#setup ol .copy { margin-top: 8px; }
+.done { display: flex; align-items: center; gap: 8px; }
+.done::before { content: "✓"; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--mint); color: var(--tint-ink); font-size: 13px; }
+.document { max-width: 680px; margin-inline: auto; padding-top: 8vh; font-size: 16px; }
+.document h1 { font-size: 28px; }
+.document h2 { margin-top: 26px; }
+.document p { margin-top: 10px; }
+
 #toast {
   position: fixed;
   left: 50%;

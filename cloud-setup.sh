@@ -7,7 +7,14 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
 command -v python3 >/dev/null || { sudo apt-get update -q; sudo apt-get install -yq python3; }
-[ -s token.txt ] || python3 autodm.py setup
+if [ ! -s token.txt ]; then
+  echo
+  echo "Paste your Instagram token ONCE, then press Enter. Nothing shows while you paste."
+  until python3 autodm.py setup; do
+    echo
+    read -rp "Press Enter to try again, or Ctrl+C to stop. "
+  done
+fi
 
 sudo tee /etc/systemd/system/autodm.service >/dev/null <<UNIT
 [Unit]

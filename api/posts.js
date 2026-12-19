@@ -7,6 +7,7 @@ module.exports = async (req, res) => {
   const problem = setupProblem();
   if (problem) return send(res, 500, { error: problem });
   if (!loggedIn(req)) return send(res, 401, { error: "Log in first." });
+  if (!process.env.GITHUB_TOKEN) return send(res, 400, { error: "Add your GitHub token first. The Set up page shows how." });
   try {
     const { config, sha } = await load();
     if (req.method === "GET") return send(res, 200, { rules: config.rules || [], sha });

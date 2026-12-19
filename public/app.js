@@ -3,12 +3,14 @@ let rules = [];
 let sha = null;
 let busy = false;
 let view = "all";
+let setup = { repo: "", hasToken: true };
 
 const VIEWS = {
   all: ["All posts", "No posts yet. Add one, and people who comment your keyword will get your DM."],
   on: ["On", "Nothing is on right now."],
   paused: ["Paused", "Nothing is paused."],
   draft: ["Drafts", "No drafts in this browser."],
+  setup: ["Set up", ""],
 };
 
 // drafts stay in this browser: config.json is public on github, and an unfinished post shouldn't be
@@ -77,8 +79,11 @@ function toast(text) {
 async function load() {
   problem("");
   try {
-    ({ rules, sha } = await api("posts"));
+    setup = await api("setup");
     show(true);
+    fillSetup();
+    if (!setup.hasToken) return showView("setup");
+    ({ rules, sha } = await api("posts"));
     render();
   } catch (error) {
     if (error.status === 401) show(false);
@@ -239,19 +244,49 @@ function card(rule, index, draftId) {
 function empty() {
   const items = [...$("#posts").children];
   for (const item of items) item.hidden = ![view, "new"].includes(item.dataset.state) && view !== "all";
-  $("#empty").hidden = items.some((item) => !item.hidden);
+  $("#empty").hidden = view === "setup" || items.some((item) => !item.hidden);
   $("#empty").textContent = VIEWS[view][1];
 }
 
 function showView(name) {
   view = name;
   $("#view-title").textContent = VIEWS[name][0];
+  $("#setup").hidden = name !== "setup";
+  $("#posts").hidden = $("#stats").hidden = name === "setup";
+  $("#add").hidden = !setup.hasToken;
   for (const button of document.querySelectorAll("[data-view]")) {
     if (button.dataset.view === name) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
   }
   empty();
 }
+
+function fillSetup() {
+  const token = new URLSearchParams({
+    name: "autodm dashboard",
+    description: "Lets the autodm dashboard save posts",
+    contents: "write",
+    expires_in: "none",
+  });
+  $("#token-link").href = `https://github.com/settings/personal-access-tokens/new?${token}`;
+  $("#repo-name").textContent = setup.repo;
+  $("#token-done").hidden = !setup.hasToken;
+  $("#token-steps").hidden = setup.hasToken;
+  $("#privacy-link").textContent = `${location.origin}/privacy`;
+  $("#server-command").textContent = `git clone https://github.com/${setup.repo}.git && bash ${setup.repo.split("/")[1]}/setup.sh`;
+}
+
+for (const button of document.querySelectorAll("[data-copy]"))
+  button.addEventListener("click", async () => {
+    const source = document.getElementById(button.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(source.textContent);
+      toast("Copied.");
+    } catch {
+      getSelection().selectAllChildren(source);
+      toast("Selected. Copy it from here.");
+    }
+  });
 
 function summarize() {
   const live = rules.filter((rule) => !rule.paused);
@@ -275,6 +310,7 @@ for (const button of document.querySelectorAll("[data-view]"))
   button.addEventListener("click", () => showView(button.dataset.view));
 
 $("#add").addEventListener("click", () => {
+  if (view === "setup") showView("all");
   const list = $("#posts");
   if (!$(".new", list)) {
     const item = card({ keywords: ["link"], message: GREETING }, -1);

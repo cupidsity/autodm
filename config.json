@@ -1,14 +1,5 @@
 {
-  "rules": [
-    {
-      "keywords": [
-        "link"
-      ],
-      "message": "Here you go!\n\nhttps://example.com",
-      "post": "https://www.instagram.com/p/YOUR-POST/",
-      "name": "Example post"
-    }
-  ],
+  "rules": [],
   "recent_posts": 10,
   "check_every_seconds": 180,
   "max_dms_per_hour": 750,
