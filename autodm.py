@@ -366,12 +366,21 @@ def sent_since(db, when):
                       (when,)).fetchone()[0]
 
 
+def sent_lately(db):
+    """DMs in the last hour that count toward the limit in use now, so not the ones sent
+    the direct way before switching to the Page."""
+    since = time.time() - 3600
+    if limit_name(db) == "page":
+        since = max(since, float(get_info(db, "page_since") or time.time()))
+    return sent_since(db, since)
+
+
 def note_dm_usage(db, refused=False):
     """Save Meta's figure after each DM, to work out the real limit."""
     percent = highest_used.get("sending DMs")
     if percent is None and not refused:
         return
-    sent = sent_since(db, time.time() - 3600)
+    sent = sent_lately(db)
     with db:
         db.execute("INSERT INTO dm_usage VALUES (?,?,?,?)",
                    (time.time(), sent, percent, int(refused)))
@@ -617,7 +626,7 @@ def limit_name(db):
     """Page DMs and direct DMs have separate limits at Meta, so what autodm learned about one
     doesn't slow down the other."""
     page = find_page(db, load_token(db), get_info(db, "user_id"))
-    return "page_learned" if page else "learned"
+    return "page" if page else "learned"
 
 
 def allowed_per_hour(db, config):
@@ -670,7 +679,7 @@ def check_once(db, config, send=True, limit=None):
             planned |= plan_keys(comment, post_id, rule)
             continue
         most = allowed_per_hour(db, config)
-        if sent_since(db, time.time() - 3600) >= most:
+        if sent_lately(db) >= most:
             if time.time() - state["told"] > 1800:
                 state["told"] = time.time()
                 log(f"Sent {most} DMs in the last hour, which is the limit for now. "
@@ -1000,7 +1009,7 @@ def find_page(db, token, user_id):
 def send_dm(db, token, user_id, comment, message):
     """Send through the Page if there is one. If Meta won't allow that, use the direct way."""
     body = {"recipient": {"comment_id": comment["id"]}, "message": {"text": message}}
-    page = find_page(db, token, user_id)
+    page, began = find_page(db, token, user_id), time.time()
     if page:
         try:
             call("POST", f"{page['id']}/messages", page["token"], body=body)
@@ -1015,6 +1024,7 @@ def send_dm(db, token, user_id, comment, message):
         else:
             if get_info(db, "dm_route") != "page":  # the old figures were for the other limit
                 set_info(db, "dm_route", "page")
+                set_info(db, "page_since", began)
                 with db:
                     db.execute("DELETE FROM dm_usage")
                 log("Sending DMs through your Facebook Page, which has a bigger limit.")
@@ -1031,10 +1041,10 @@ def deliver(db, token, user_id, comment, post_id, message):
     except (ApiError, NoPermission) as e:
         if getattr(e, "rate_limited", False):
             # Meta's real limit is lower than expected, so aim under it from now on
-            lately = sent_since(db, time.time() - 3600)
-            route = limit_name(db)
-            set_info(db, f"{route}_limit", max(20, int(lately * 0.8)))
-            set_info(db, f"{route}_at", time.time())
+            lately, route = sent_lately(db), limit_name(db)
+            if lately or route != "page":  # before the first Page DM there's nothing to learn from
+                set_info(db, f"{route}_limit", max(20, int(lately * 0.8)))
+                set_info(db, f"{route}_at", time.time())
             note_dm_usage(db, refused=True)
             raise
         worked_before = sent_since(db, 0)
@@ -1175,7 +1185,8 @@ def run(db):
                 strikes = min(strikes + 1, 4)
                 pause = max(900 * 2 ** (strikes - 1), min(usage["wait"], 240) * 60)
                 log(f"Instagram asked us to slow down. Waiting {pause / 60:.0f} minutes. "
-                    f"{waiting(db)} people are on the waiting list.")
+                    f"{waiting(db)} people are on the waiting list. "
+                    f"Meta's exact words: {str(e).splitlines()[0]} ({e.code}/{e.subcode})")
                 time.sleep(pause)
                 continue
             log(f"Will try again shortly: {e}")
