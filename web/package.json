@@ -1,1 +1,8 @@
-{ "name": "autodm-dashboard", "private": true, "engines": { "node": ">=20" } }
+{
+  "name": "autodm-dashboard",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "echo 'autodm: no build step, wrangler bundles the worker on deploy'"
+  }
+}
