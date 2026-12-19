@@ -68,5 +68,17 @@ sudo systemctl restart autodm-update.timer
 sudo systemctl restart autodm
 sleep 5
 sudo journalctl -u autodm -n 10 --no-pager -o cat
+if ! systemctl is-active --quiet autodm; then
+  echo
+  echo "autodm didn't start. The lines above should say why. Fix that, then run this again."
+  exit 1
+fi
+# the dashboard's Set up page works out the same code, so it knows this finished
+repo=$(git remote get-url origin | sed -E 's#^https://github\.com/##; s#\.git$##' | tr '[:upper:]' '[:lower:]')
+code=$(printf 'autodm %s' "$repo" | sha256sum | cut -c1-6 | tr '[:lower:]' '[:upper:]')
 echo
-echo "autodm is set up. To see what it's doing: sudo journalctl -u autodm -f"
+echo "autodm is running. To see what it's doing: sudo journalctl -u autodm -f"
+echo
+echo "    Your finish code: $code"
+echo
+echo "Type it into the Set up page on your dashboard."

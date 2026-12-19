@@ -45,39 +45,105 @@
       <p id="empty" class="sheet" hidden></p>
       <ul id="posts"></ul>
 
-      <ol id="setup" hidden>
-        <li class="sheet">
+      <form id="setup" hidden novalidate>
+        <p id="setup-count"></p>
+        <ol id="progress"></ol>
+        <section class="step sheet" data-check="github" hidden>
           <h2>Let this dashboard save your posts</h2>
-          <p id="token-done" class="done" hidden>Done. Your GitHub token is set.</p>
-          <div id="token-steps">
-            <p><a id="token-link" target="_blank" rel="noopener">Make a GitHub token</a>. The form is mostly filled in. Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick <b id="repo-name"></b>.</p>
-            <p>Copy the token, then <a href="https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fenvironment-variables" target="_blank" rel="noopener">open your Vercel settings</a> and add it with the name <code>GITHUB_TOKEN</code>.</p>
-            <p>In Vercel, open <b>Deployments</b> and redeploy the latest one. Then come back and log in again.</p>
+          <label class="tick"><input type="checkbox"><span><a id="token-link" target="_blank" rel="noopener">Make a GitHub token</a>. The form is mostly filled in. Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick <b id="repo-name"></b>. Then generate it and copy it.</span></label>
+          <label class="tick"><input type="checkbox"><span><a href="https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fenvironment-variables" target="_blank" rel="noopener">Open your Vercel settings</a> and add the token with the name <code>GITHUB_TOKEN</code>.</span></label>
+          <label class="tick"><input type="checkbox"><span>In Vercel, open <b>Deployments</b> and redeploy the latest one. When it's ready, reload this page and log in again.</span></label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Check and continue</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
           </div>
-        </li>
-        <li class="sheet">
-          <h2>Connect Instagram in Meta</h2>
-          <ol>
-            <li>In the Instagram app, open <b>Settings &gt; Messages and story replies &gt; Connected tools</b> and turn on <b>Allow access to messages</b>.</li>
-            <li>In <a href="https://business.facebook.com/latest/settings" target="_blank" rel="noopener">Meta business settings</a>, create a portfolio if you don't have one, and add your account under <b>Instagram profiles</b>.</li>
-            <li><a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">Create an app</a> for <b>Manage messaging &amp; content on Instagram</b> and connect it to that portfolio. Under <b>Use cases &gt; Customize &gt; Permissions</b>, add <code>instagram_basic</code>, <code>instagram_manage_comments</code> and <code>instagram_manage_messages</code>.</li>
-            <li>In <b>App settings &gt; Basic</b>, paste this as the privacy policy link: <span class="copy"><code id="privacy-link"></code><button type="button" data-copy="privacy-link">Copy</button></span></li>
-            <li>Open <b>Publish</b> and publish the app.</li>
-            <li>Back in business settings, add a <b>System user</b> with admin access. Assign it your app, and your Instagram account with content, comments and messages turned on.</li>
-            <li>Click <b>Generate token</b>, choose your app, set it to never expire, and tick the three permissions. Keep this tab open for the next step.</li>
-          </ol>
-        </li>
-        <li class="sheet">
+        </section>
+        <section class="step sheet" data-check="" hidden>
+          <h2>Get your Instagram account ready</h2>
+          <label class="tick"><input type="checkbox"><span>In the Instagram app, open <b>Settings &gt; Messages and story replies &gt; Connected tools</b> and turn on <b>Allow access to messages</b>.</span></label>
+          <label class="tick"><input type="checkbox"><span>In <a href="https://business.facebook.com/latest/settings" target="_blank" rel="noopener">Meta business settings</a>, create a portfolio if you don't have one.</span></label>
+          <label class="tick"><input type="checkbox"><span>There, open <b>Instagram profiles</b>, click <b>Add</b> and log in to your Instagram account.</span></label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Mark done</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section class="step sheet" data-check="" hidden>
+          <h2>Create your Meta app</h2>
+          <label class="tick"><input type="checkbox"><span><a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">Open your Meta apps</a>, click <b>Create App</b> and choose <b>Manage messaging &amp; content on Instagram</b>.</span></label>
+          <label class="tick"><input type="checkbox"><span>Connect it to the portfolio from the last step.</span></label>
+          <label class="tick"><input type="checkbox"><span>Open <b>Use cases &gt; Customize &gt; Permissions and features</b> and add <code>instagram_basic</code>, <code>instagram_manage_comments</code> and <code>instagram_manage_messages</code>.</span></label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Mark done</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section class="step sheet" data-check="privacy" hidden>
+          <h2>Publish your app</h2>
+          <label class="tick"><input type="checkbox"><span>In your app, open <b>App settings &gt; Basic</b> and paste this as the <b>Privacy Policy URL</b>. <span class="copy"><code id="privacy-link"></code><button type="button" data-copy="privacy-link">Copy</button></span></span></label>
+          <label class="tick"><input type="checkbox"><span>Add an icon and a category if it asks, then save.</span></label>
+          <label class="tick"><input type="checkbox"><span>Open <b>Publish</b> and publish the app.</span></label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Check and continue</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section class="step sheet" data-check="instagram" hidden>
+          <h2>Make your Instagram token</h2>
+          <label class="tick"><input type="checkbox"><span>In <a href="https://business.facebook.com/latest/settings" target="_blank" rel="noopener">Meta business settings</a>, open <b>System users</b> and add one with admin access.</span></label>
+          <label class="tick"><input type="checkbox"><span>Assign it your app with full access, and your Instagram account with content, comments and messages turned on.</span></label>
+          <label class="tick"><input type="checkbox"><span>Click <b>Generate token</b>, choose your app, set it to never expire, and tick the three permissions. Copy the token and keep that tab open.</span></label>
+          <label class="answer">Instagram token <small>Only checked, never saved. You'll paste it once more in the next step.</small>
+            <input name="token" type="password" autocomplete="off" spellcheck="false" placeholder="EAA...">
+          </label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Check and continue</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section class="step sheet" data-check="server" hidden>
           <h2>Start your free server</h2>
-          <p>You need a <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud project</a> with <a href="https://console.cloud.google.com/billing/linkedaccount" target="_blank" rel="noopener">billing turned on</a>. Then <a href="https://shell.cloud.google.com/?show=terminal" target="_blank" rel="noopener">open Cloud Shell</a> and paste:</p>
-          <p class="copy"><code id="server-command"></code><button type="button" data-copy="server-command">Copy</button></p>
-          <p>It creates the server and asks for your Instagram token. Paste the token there, never here.</p>
-        </li>
-        <li class="sheet">
+          <label class="tick"><input type="checkbox"><span>Create a <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud project</a> and <a href="https://console.cloud.google.com/billing/linkedaccount" target="_blank" rel="noopener">turn on billing</a> for it.</span></label>
+          <label class="tick"><input type="checkbox"><span><a href="https://shell.cloud.google.com/?show=terminal" target="_blank" rel="noopener">Open Cloud Shell</a>, paste this and press Enter. <span class="copy"><code id="server-command"></code><button type="button" data-copy="server-command">Copy</button></span></span></label>
+          <label class="tick"><input type="checkbox"><span>When it asks, paste your Instagram token once and press Enter. Nothing shows while you paste.</span></label>
+          <label class="answer">Finish code <small>The 6 characters it shows at the end</small>
+            <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="A1B2C3">
+          </label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Check and continue</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section class="step sheet" data-check="post" hidden>
           <h2>Add your first post</h2>
-          <p>Add a post here, then comment your keyword on it from a different account. The DM should arrive within about 5 minutes.</p>
-        </li>
-      </ol>
+          <p>Add a post with a keyword, a DM and its Instagram link. <button id="first-post" type="button">Add a post</button></p>
+          <label class="tick"><input type="checkbox"><span>Comment your keyword on that post from a <b>different</b> account.</span></label>
+          <label class="tick"><input type="checkbox"><span>The DM arrived. It can take about 5 minutes, and it may be in <b>Message Requests</b>.</span></label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Check and finish</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section id="setup-finished" class="sheet" hidden>
+          <h2 class="done">You're all set up</h2>
+          <p>autodm is watching your posts, even with your computer off. Add more posts whenever you like.</p>
+          <div class="actions"><button id="setup-close" class="primary" type="button">Go to my posts</button></div>
+        </section>
+      </form>
     </section>
 
     <p id="problem" class="sheet" role="alert" hidden></p>
@@ -110,8 +176,8 @@
           <label>Instagram post link <small>Leave empty for all recent posts</small>
             <input name="post" type="url" inputmode="url" placeholder="https://www.instagram.com/p/...">
           </label>
-          <label>Keywords <small>Separate with commas</small>
-            <input name="keywords" autocapitalize="none" placeholder="link, guide">
+          <label>Keywords <small>Use a different word for each post, so Instagram doesn't hide them as spam</small>
+            <input name="keywords" autocapitalize="none" placeholder="recipe, bread">
           </label>
           <label>DM <small class="count"></small>
             <textarea name="message" rows="6" placeholder="Here you go!"></textarea>

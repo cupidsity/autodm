@@ -1,6 +1,6 @@
 # autodm
 
-Someone comments "link" on your Instagram post, and autodm sends them the link in a DM. It
+Someone comments "guide" on your Instagram post, and autodm sends them the guide in a DM. It
 uses Meta's official API, runs for free, and comes with a dashboard for managing your posts.
 
 You'll need:
@@ -26,10 +26,15 @@ Your posts, keywords and DM text will be public in that repo. Your Instagram tok
 Open your new dashboard and log in. **Set up** walks you through the rest, with the links and
 commands already filled in for you:
 
-1. **Make a GitHub token**, so the dashboard can save your posts
-2. **Connect Instagram in Meta.** This is the longest part, and it's all clicking.
-3. **Start your server** by pasting one command into Google's Cloud Shell
-4. **Add your first post** and test it
+1. Make a GitHub token, so the dashboard can save your posts
+2. Get your Instagram account ready
+3. Create your Meta app
+4. Publish it
+5. Make your Instagram token
+6. Start your server by pasting one command into Google's Cloud Shell
+7. Add your first post and test it
+
+It checks your work as you go, so you'll know right away if something is off.
 
 That's it. autodm keeps running with your computer off. It checks for comments about every 3
 minutes, and picks up changes from your dashboard within about 5.
@@ -57,6 +62,27 @@ minutes, and picks up changes from your dashboard within about 5.
   Edit it on GitHub, or empty it to turn them off.
 - **A nicer address:** in Vercel, open **Settings > Domains > Add Existing** and type a name like
   `my-autodm.vercel.app`.
+
+### When Instagram hides comments
+
+**Use a different keyword for each post, and skip common ones like "link".** When a lot of people
+comment the same word, Instagram can treat it as spam and hide those comments. autodm can't see a
+hidden comment, so that person doesn't get a DM.
+
+This happened on the account autodm was built for. A post showed 15 comments but only 4 were
+visible, and all the hidden ones said "link". Switching to a word that fit the post worked.
+
+To prevent it, pick a word about the post, like "recipe", "resume" or "setup".
+
+If comments are already hidden:
+
+1. Compare the comment count with what you can see. Your Instagram notifications still list the
+   hidden ones.
+2. Add a new keyword on your dashboard and put it in your caption. **Keep the old keyword too,** so
+   people who already used it still get their DM if their comment comes back.
+3. In Instagram, open **Settings > Hidden Words** and turn off **Hide comments** and **Advanced
+   comment filtering**. You may see more spam, and hidden comments may not come back.
+4. Message anyone who's still hidden yourself.
 
 ### Watch, update or change the token
 
@@ -100,7 +126,7 @@ Don't run it there and on the server at the same time, or people could get two D
 | `Access token is invalid or expired` | Copy the whole token again. The app secret and app ID won't work |
 | Names show as "someone" | Same fixes as #10. Don't use `run` until names appear, or people may get two DMs |
 | Your comment isn't in `preview` | Check that it isn't hidden on the post. It must be newer than `setup` |
-| The comment count is higher than what you see, or "link" comments never get a DM | Instagram may be hiding them as spam, and then autodm can't see them either. Turn off the comment filters under **Settings > Hidden Words**, or use a less common keyword |
+| The comment count is higher than what you see, or some people never get a DM | Instagram may be hiding their comments. See [When Instagram hides comments](#when-instagram-hides-comments) |
 | People get two DMs | Two copies are running. Stop the one on your computer |
 | The script says the repo is private | Make it public in your GitHub repo's settings, then run the command again |
 | The dashboard won't save | Edit your GitHub token: pick this repo, and set **Contents** to **Read and write** |

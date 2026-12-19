@@ -65,6 +65,5 @@ on_server --command="set -e
   if [ -d autodm/.git ]; then git -C autodm remote set-url origin '$repo'; git -C autodm pull --ff-only --quiet; else git clone --quiet '$repo' autodm; fi"
 on_server --command="bash autodm/cloud-setup.sh" -- -t
 
-say "autodm is running. You can close this window and turn off your computer."
-echo "Next, add a post on your dashboard and comment your keyword from a different account."
+say "Once you've typed in the code, you can close this window and turn off your computer."
 echo "To watch what it's doing: gcloud compute ssh $server --zone=$zone --command='sudo journalctl -u autodm -f'"

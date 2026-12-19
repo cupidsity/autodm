@@ -82,9 +82,11 @@ async function load() {
     setup = await api("setup");
     show(true);
     fillSetup();
-    if (!setup.hasToken) return showView("setup");
-    ({ rules, sha } = await api("posts"));
-    render();
+    if (setup.hasToken) {
+      ({ rules, sha } = await api("posts"));
+      render();
+    }
+    if (!setup.hasToken || (!rules.length && readProgress().done.length < STEPS.length)) showView("setup");
   } catch (error) {
     if (error.status === 401) show(false);
     else problem(error.message);
@@ -123,7 +125,7 @@ function read(form) {
 
 function preview(form) {
   const draft = read(form);
-  $(".p-keyword", form).textContent = draft.keywords[0] || "link";
+  $(".p-keyword", form).textContent = draft.keywords[0] || "your keyword";
   $(".p-message", form).textContent = draft.message || "Your DM shows up here.";
   const left = 1000 - new TextEncoder().encode(draft.message).length;
   $(".count", form).textContent = left < 0 ? `${-left} too long` : left < 200 ? `${left} left` : "";
@@ -253,13 +255,127 @@ function showView(name) {
   $("#view-title").textContent = VIEWS[name][0];
   $("#setup").hidden = name !== "setup";
   $("#posts").hidden = $("#stats").hidden = name === "setup";
-  $("#add").hidden = !setup.hasToken;
+  $("#add").hidden = !setup.hasToken || name === "setup";
+  if (name === "setup") showStep(nextStep());
   for (const button of document.querySelectorAll("[data-view]")) {
     if (button.dataset.view === name) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
   }
   empty();
 }
+
+const STEPS = [...document.querySelectorAll(".step")];
+const PROGRESS_KEY = "autodm_setup";
+let step = 0;
+
+// which steps are done is remembered in this browser only. typed tokens and codes never are.
+function readProgress() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY));
+    if (Array.isArray(saved?.done)) return { done: saved.done, ticked: saved.ticked || {} };
+  } catch {}
+  return { done: [], ticked: {} };
+}
+
+function saveProgress(progress) {
+  try {
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+  } catch {}
+}
+
+function nextStep() {
+  const { done } = readProgress();
+  const first = STEPS.findIndex((_, index) => !done.includes(index));
+  return first === -1 ? STEPS.length : first;
+}
+
+function say(text, good) {
+  const result = $(".result", STEPS[step]);
+  result.textContent = text;
+  result.classList.toggle("done", Boolean(good));
+}
+
+function showStep(index) {
+  step = index;
+  const { done, ticked } = readProgress();
+  const finished = index >= STEPS.length;
+  STEPS.forEach((item, position) => { item.hidden = position !== index; });
+  $("#setup-finished").hidden = !finished;
+  $("#setup-count").textContent = finished ? "" : `Step ${index + 1} of ${STEPS.length}`;
+  $("#progress").replaceChildren(...STEPS.map((item, position) => {
+    const dot = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("aria-label", `Step ${position + 1}: ${$("h2", item).textContent}${done.includes(position) ? ", done" : ""}`);
+    button.classList.toggle("finished", done.includes(position));
+    button.disabled = position > nextStep();
+    if (position === index) button.setAttribute("aria-current", "step");
+    button.addEventListener("click", () => showStep(position));
+    dot.append(button);
+    return dot;
+  }));
+  if (finished) return;
+  const current = STEPS[index];
+  current.querySelectorAll("[type=checkbox]").forEach((box, position) => { box.checked = Boolean(ticked[index]?.[position]); });
+  $(".back", current).hidden = index === 0;
+  $(".skip", current).hidden = true;
+  say(done.includes(index) ? "Done. You can check it again if you changed something." : "", done.includes(index));
+}
+
+function finishStep() {
+  const progress = readProgress();
+  progress.done = [...new Set([...progress.done, step])];
+  saveProgress(progress);
+  showStep(step + 1);
+  scrollTo({ top: 0 });
+}
+
+async function checkStep() {
+  const current = STEPS[step];
+  const { check } = current.dataset;
+  const boxes = [...current.querySelectorAll("[type=checkbox]")];
+  if (boxes.some((box) => !box.checked)) return say("Tick each part once you've done it.");
+  if (!check) return finishStep();
+  if (check === "post") {
+    if (!rules.some((rule) => !rule.paused)) return say("There's no post turned on yet. Add one first.");
+    return finishStep();
+  }
+  const answer = $(".answer input", current);
+  if (answer && !answer.value.trim()) return say(answer.name === "token" ? "Paste your token so it can be checked." : "Type in the code first.");
+  const button = $(".next", current);
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Checking...";
+  say("");
+  try {
+    const { message } = await api("check", "POST", { check, ...(answer && { [answer.name]: answer.value }) });
+    if (answer) answer.value = "";
+    finishStep();
+    toast(message);
+  } catch (failure) {
+    if (failure.status === 401) return show(false);
+    say(failure.message);
+    $(".skip", current).hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+$("#setup").addEventListener("submit", (event) => {
+  event.preventDefault();
+  checkStep();
+});
+for (const item of STEPS) {
+  $(".back", item).addEventListener("click", () => showStep(step - 1));
+  $(".skip", item).addEventListener("click", finishStep);
+  item.addEventListener("change", () => {
+    const progress = readProgress();
+    progress.ticked[step] = [...item.querySelectorAll("[type=checkbox]")].map((box) => box.checked);
+    saveProgress(progress);
+  });
+}
+$("#setup-close").addEventListener("click", () => showView("all"));
 
 function fillSetup() {
   const token = new URLSearchParams({
@@ -270,8 +386,6 @@ function fillSetup() {
   });
   $("#token-link").href = `https://github.com/settings/personal-access-tokens/new?${token}`;
   $("#repo-name").textContent = setup.repo;
-  $("#token-done").hidden = !setup.hasToken;
-  $("#token-steps").hidden = setup.hasToken;
   $("#privacy-link").textContent = `${location.origin}/privacy`;
   $("#server-command").textContent = `git clone https://github.com/${setup.repo}.git && bash ${setup.repo.split("/")[1]}/setup.sh`;
 }
@@ -310,15 +424,20 @@ for (const button of document.querySelectorAll("[data-view]"))
   button.addEventListener("click", () => showView(button.dataset.view));
 
 $("#add").addEventListener("click", () => {
-  if (view === "setup") showView("all");
   const list = $("#posts");
   if (!$(".new", list)) {
-    const item = card({ keywords: ["link"], message: GREETING }, -1);
+    const item = card({ message: GREETING }, -1);
     item.classList.add("new");
     list.prepend(item);
     empty();
   }
   $(".new [name=name]", list).focus();
+});
+
+$("#first-post").addEventListener("click", () => {
+  if (!setup.hasToken) return say("Finish the first step, so your dashboard can save posts.");
+  showView("all");
+  $("#add").click();
 });
 
 $("#login").addEventListener("submit", async (event) => {
