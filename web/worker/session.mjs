@@ -66,6 +66,9 @@ export async function loggedIn(request, env) {
 
 // Changes must come from the dashboard itself, not from another website.
 export function fromThisSite(request) {
+  // the same shortcut as in ../lib/session.js, for when another site shows the dashboard under a path
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite) return fetchSite === "same-origin";
   try {
     return new URL(request.headers.get("origin")).host === new URL(request.url).host;
   } catch {

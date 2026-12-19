@@ -55,6 +55,9 @@ function loggedIn(req) {
 
 // Changes must come from the dashboard itself, not from another website.
 function fromThisSite(req) {
+  // when another site shows the dashboard under a path, the host here isn't the one in the address
+  // bar, so the addresses below don't match. browsers set this header and pages can't fake it.
+  if (req.headers["sec-fetch-site"]) return req.headers["sec-fetch-site"] === "same-origin";
   try {
     return new URL(req.headers.origin).host === req.headers.host;
   } catch {

@@ -1,4 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
+
+// the folder this page is in, so it also works under a path of another site, like /admin/
+const HOME = new URL(".", document.currentScript.src).pathname;
 let rules = [];
 let replies = [];
 let sha = null;
@@ -40,7 +43,7 @@ const removeDraft = (draftId) => writeDrafts(readDrafts().filter((draft) => draf
 async function api(path, method = "GET", data) {
   let response;
   try {
-    response = await fetch(`/api/${path}`, {
+    response = await fetch(`${HOME}api/${path}`, {
       method,
       headers: data ? { "Content-Type": "application/json" } : {},
       body: data && JSON.stringify(data),
@@ -451,7 +454,7 @@ function fillSetup() {
   });
   $("#token-link").href = `https://github.com/settings/personal-access-tokens/new?${token}`;
   $("#repo-name").textContent = setup.repo;
-  $("#privacy-link").textContent = `${location.origin}/privacy`;
+  $("#privacy-link").textContent = `${location.origin}${HOME}privacy`;
   const folder = setup.repo.split("/")[1];
   // works the first time and when it's run again
   $("#server-command").textContent = `{ git -C ${folder} pull -q 2>/dev/null || git clone -q https://github.com/${setup.repo}.git; } && bash ${folder}/setup.sh`;
