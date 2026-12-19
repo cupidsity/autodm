@@ -94,6 +94,7 @@ button:disabled { opacity: .55; cursor: wait; }
 .name { font-size: 27px; }
 .detail { margin-top: 3px; color: var(--soft-ink); font-size: 19px; }
 .paused { background: var(--blush); }
+.draft { outline: 3px dashed var(--pink); outline-offset: 4px; }
 .paused .pause { background: var(--pink); }
 .paused .cancel { background: var(--petal); }
 
@@ -144,7 +145,7 @@ textarea { resize: vertical; }
 }
 
 .actions, .editor > .error { grid-column: 1 / -1; }
-.actions { display: flex; align-items: center; gap: 14px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
 .error { margin: 0; color: var(--red); font: 20px/1.3 var(--pixel); }
 .error:empty { display: none; }
 .problem, .empty { font: 21px/1.35 var(--pixel); }

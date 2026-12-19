@@ -30,7 +30,9 @@ async function request(method, body) {
   }
   if (response.status === 401) throw new GitHubError("GitHub rejected GITHUB_TOKEN. It may have expired, so make a new one.");
   if (response.status === 403 || response.status === 404)
-    throw new GitHubError("GitHub can't open config.json. Check GITHUB_REPO, and that the token has Contents set to Read and write.");
+    throw new GitHubError(method === "GET"
+      ? "GitHub can't open config.json. Check GITHUB_REPO, and that the token can use that repo."
+      : "GitHub won't let the dashboard save. Edit your token on GitHub: select this repo, and set Contents to Read and write.");
   throw new GitHubError(`GitHub had a problem (${response.status}). Try again in a minute.`);
 }
 

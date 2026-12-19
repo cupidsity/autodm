@@ -3,6 +3,28 @@ let rules = [];
 let sha = null;
 let busy = false;
 
+// drafts stay in this browser: config.json is public on github, and an unfinished post shouldn't be
+const DRAFTS_KEY = "autodm_drafts";
+
+function readDrafts() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DRAFTS_KEY));
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeDrafts(drafts) {
+  try {
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+  } catch {
+    throw new Error("This browser won't save drafts. Private browsing can cause that.");
+  }
+}
+
+const removeDraft = (draftId) => writeDrafts(readDrafts().filter((draft) => draft.id !== draftId));
+
 async function api(path, method = "GET", data) {
   let response;
   try {
@@ -56,11 +78,12 @@ async function load() {
   }
 }
 
-async function save(next, done) {
+async function save(next, done, draftId) {
   if (busy) return;
   busy = true;
   try {
     ({ rules, sha } = await api("posts", "PUT", { rules: next, sha }));
+    if (draftId) removeDraft(draftId);
     render();
     toast(`${done} Your server picks it up within 5 minutes.`);
   } catch (error) {
@@ -93,7 +116,7 @@ function preview(form) {
   $(".count", form).textContent = left < 0 ? `${-left} too long` : left < 200 ? `${left} left` : "";
 }
 
-function card(rule, index) {
+function card(rule, index, draftId) {
   const item = $("#post-template").content.cloneNode(true).firstElementChild;
   const form = $("form", item);
   const open = $(".open", item);
@@ -103,11 +126,15 @@ function card(rule, index) {
   const error = $(".error", form);
 
   const place = rule.post ? rule.post.replace(/^https:\/\/(www\.)?instagram\.com/, "").replace(/\/$/, "") : "all recent posts";
-  $(".name", item).textContent = isNew ? "new post" : rule.name || place;
-  $(".detail", item).textContent = isNew ? "" : `${rule.paused ? "paused" : "on"}, replies to “${(rule.keywords || []).join("”, “")}”${rule.name ? ` on ${place}` : ""}`;
+  $(".name", item).textContent = isNew && !draftId ? "new post" : rule.name || (draftId ? "untitled" : place);
+  $(".detail", item).textContent = draftId ? "draft, not live yet" : isNew ? "" : `${rule.paused ? "paused" : "on"}, replies to “${(rule.keywords || []).join("”, “")}”${rule.name ? ` on ${place}` : ""}`;
   item.classList.toggle("paused", Boolean(rule.paused));
   pause.textContent = rule.paused ? "turn on" : "pause";
-  pause.hidden = remove.hidden = isNew;
+  item.classList.toggle("draft", Boolean(draftId));
+  pause.hidden = isNew;
+  remove.hidden = isNew && !draftId;
+  $(".save-draft", form).hidden = !isNew;
+  if (isNew) $(".save", form).textContent = "go live";
 
   const fill = () => {
     form.elements.name.value = rule.name || "";
@@ -121,11 +148,11 @@ function card(rule, index) {
     form.hidden = !opened;
     open.setAttribute("aria-expanded", opened);
   };
-  const run = async (button, next, done) => {
+  const run = async (button, next, done, publishedDraft) => {
     button.disabled = true;
     error.textContent = "";
     try {
-      await save(next, done);
+      await save(next, done, publishedDraft);
     } catch (failure) {
       toggle(true);
       error.textContent = failure.message;
@@ -135,8 +162,8 @@ function card(rule, index) {
   };
 
   fill();
-  toggle(isNew);
-  open.addEventListener("click", () => !isNew && toggle(form.hidden));
+  toggle(isNew && !draftId);
+  open.addEventListener("click", () => (!isNew || draftId) && toggle(form.hidden));
   form.addEventListener("input", () => preview(form));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -146,10 +173,23 @@ function card(rule, index) {
     }
     const edited = { ...read(form), paused: Boolean(rule.paused) };
     const next = isNew ? [edited, ...rules] : rules.map((old, i) => (i === index ? edited : old));
-    run($(".save", form), next, "Saved.");
+    run($(".save", form), next, "Saved.", draftId);
+  });
+  $(".save-draft", form).addEventListener("click", () => {
+    const draft = { ...read(form), id: draftId || crypto.randomUUID() };
+    try {
+      const others = readDrafts().filter((saved) => saved.id !== draft.id);
+      writeDrafts([draft, ...others]);
+    } catch (failure) {
+      error.textContent = failure.message;
+      return;
+    }
+    item.replaceWith(card(draft, -1, draft.id));
+    summarize();
+    toast("Draft saved in this browser. It's not live yet.");
   });
   $(".cancel", form).addEventListener("click", () => {
-    if (isNew) return item.remove(), empty();
+    if (isNew && !draftId) return item.remove(), empty();
     fill();
     toggle(false);
   });
@@ -162,6 +202,14 @@ function card(rule, index) {
       remove.textContent = "delete for good?";
       return;
     }
+    if (draftId) {
+      removeDraft(draftId);
+      item.remove();
+      summarize();
+      empty();
+      toast("Draft deleted.");
+      return;
+    }
     run(remove, rules.filter((_, i) => i !== index), "Deleted.");
   });
   return item;
@@ -171,10 +219,19 @@ function empty() {
   $("#empty").hidden = $("#posts").children.length > 0;
 }
 
-function render() {
+function summarize() {
   const on = rules.filter((rule) => !rule.paused).length;
-  $("#summary").textContent = `${on} on, ${rules.length - on} paused`;
-  $("#posts").replaceChildren(...rules.map(card));
+  const draftCount = readDrafts().length;
+  const draftText = draftCount ? `, ${draftCount} draft${draftCount === 1 ? "" : "s"}` : "";
+  $("#summary").textContent = `${on} on, ${rules.length - on} paused${draftText}`;
+}
+
+function render() {
+  summarize();
+  $("#posts").replaceChildren(
+    ...readDrafts().map((draft) => card(draft, -1, draft.id)),
+    ...rules.map((rule, index) => card(rule, index)),
+  );
   empty();
 }
 
