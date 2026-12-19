@@ -3,80 +3,199 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#241a22">
+  <meta name="theme-color" content="#ffffff">
   <meta name="robots" content="noindex">
   <title>autodm</title>
-  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <div class="cat" role="img" aria-label="a little pixel cat"></div>
-    <div class="title">
-      <h1>autodm</h1>
-      <p id="summary">your auto replies</p>
-    </div>
-    <button id="logout" class="quiet" type="button" hidden>log out</button>
-  </header>
+  <aside id="sidebar" hidden>
+    <p class="brand"><img src="favicon.svg" alt="" width="24" height="24">autodm</p>
+    <nav aria-label="Posts">
+      <button type="button" data-view="all" aria-current="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg>All posts</button>
+      <button type="button" data-view="on"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v9H9l-4 3.5V13H3z"/></svg>On</button>
+      <button type="button" data-view="paused"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4v12M13 4v12"/></svg>Paused</button>
+      <button type="button" data-view="draft"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16l.8-3.6L13.4 3.8l2.8 2.8-8.6 8.6z"/></svg>Drafts</button>
+      <button type="button" data-view="setup"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h8M15 6h2M3 14h2M9 14h8M13 4v4M7 12v4"/></svg>Set up</button>
+    </nav>
+    <button id="logout" type="button" hidden>Log out</button>
+  </aside>
 
   <main>
-    <form id="login" class="panel" hidden>
-      <label for="password">password</label>
+    <form id="login" hidden>
+      <p class="brand"><img src="favicon.svg" alt="" width="24" height="24">autodm</p>
+      <label for="password">Password</label>
       <input id="password" type="password" autocomplete="current-password" required>
-      <button type="submit">log in</button>
       <p class="error" role="alert"></p>
+      <button class="primary" type="submit">Log in</button>
     </form>
 
     <section id="dashboard" hidden>
-      <button id="add" type="button">add a post</button>
-      <p id="empty" class="empty" hidden>No posts yet. Add one, and people who comment your keyword will get your DM.</p>
+      <div class="top">
+        <h1 id="view-title">All posts</h1>
+        <button id="add" class="primary" type="button">Add a post</button>
+      </div>
+      <dl id="stats">
+        <div><dt>Posts on</dt><dd id="stat-on">0</dd></div>
+        <div><dt>Paused</dt><dd id="stat-paused">0</dd></div>
+        <div><dt>Drafts</dt><dd id="stat-drafts">0</dd></div>
+        <div><dt>Keywords</dt><dd id="stat-keywords">0</dd></div>
+      </dl>
+      <p id="empty" class="sheet" hidden></p>
       <ul id="posts"></ul>
+
+      <form id="setup" hidden novalidate>
+        <p id="setup-count"></p>
+        <ol id="progress"></ol>
+        <section class="step sheet" data-check="github" hidden>
+          <h2>Let this dashboard save your posts</h2>
+          <label class="tick"><input type="checkbox"><span><a id="token-link" target="_blank" rel="noopener">Make a GitHub token</a>. The form is mostly filled in. Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick <b id="repo-name"></b>. Then generate it and copy it.</span></label>
+          <label class="tick"><input type="checkbox"><span><a href="https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fenvironment-variables" target="_blank" rel="noopener">Open your Vercel settings</a> and add the token with the name <code>GITHUB_TOKEN</code>.</span></label>
+          <label class="tick"><input type="checkbox"><span>In Vercel, open <b>Deployments</b> and redeploy the latest one. When it's ready, reload this page and log in again.</span></label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Check and continue</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section class="step sheet" data-check="" hidden>
+          <h2>Get your Instagram account ready</h2>
+          <label class="tick"><input type="checkbox"><span>In the Instagram app, open <b>Settings &gt; Messages and story replies &gt; Connected tools</b> and turn on <b>Allow access to messages</b>.</span></label>
+          <label class="tick"><input type="checkbox"><span>In <a href="https://business.facebook.com/latest/settings" target="_blank" rel="noopener">Meta business settings</a>, create a portfolio if you don't have one.</span></label>
+          <label class="tick"><input type="checkbox"><span>There, open <b>Instagram profiles</b>, click <b>Add</b> and log in to your Instagram account.</span></label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Mark done</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section class="step sheet" data-check="" hidden>
+          <h2>Create your Meta app</h2>
+          <label class="tick"><input type="checkbox"><span><a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">Open your Meta apps</a>, click <b>Create App</b> and choose <b>Manage messaging &amp; content on Instagram</b>.</span></label>
+          <label class="tick"><input type="checkbox"><span>Connect it to the portfolio from the last step.</span></label>
+          <label class="tick"><input type="checkbox"><span>Open <b>Use cases &gt; Customize &gt; Permissions and features</b> and add <code>instagram_basic</code>, <code>instagram_manage_comments</code> and <code>instagram_manage_messages</code>.</span></label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Mark done</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section class="step sheet" data-check="privacy" hidden>
+          <h2>Publish your app</h2>
+          <label class="tick"><input type="checkbox"><span>In your app, open <b>App settings &gt; Basic</b> and paste this as the <b>Privacy Policy URL</b>. <span class="copy"><code id="privacy-link"></code><button type="button" data-copy="privacy-link">Copy</button></span></span></label>
+          <label class="tick"><input type="checkbox"><span>Add an icon and a category if it asks, then save.</span></label>
+          <label class="tick"><input type="checkbox"><span>Open <b>Publish</b> and publish the app.</span></label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Check and continue</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section class="step sheet" data-check="instagram" hidden>
+          <h2>Make your Instagram token</h2>
+          <label class="tick"><input type="checkbox"><span>In <a href="https://business.facebook.com/latest/settings" target="_blank" rel="noopener">Meta business settings</a>, open <b>System users</b> and add one with admin access.</span></label>
+          <label class="tick"><input type="checkbox"><span>Assign it your app with full access, and your Instagram account with content, comments and messages turned on.</span></label>
+          <label class="tick"><input type="checkbox"><span>Click <b>Generate token</b>, choose your app, set it to never expire, and tick the three permissions. Copy the token and keep that tab open.</span></label>
+          <label class="answer">Instagram token <small>Only checked, never saved. You'll paste it once more in the next step.</small>
+            <input name="token" type="password" autocomplete="off" spellcheck="false" placeholder="EAA...">
+          </label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Check and continue</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section class="step sheet" data-check="server" hidden>
+          <h2>Start your free server</h2>
+          <label class="tick"><input type="checkbox"><span>Create a <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud project</a> and <a href="https://console.cloud.google.com/billing/linkedaccount" target="_blank" rel="noopener">turn on billing</a> for it.</span></label>
+          <label class="tick"><input type="checkbox"><span><a href="https://shell.cloud.google.com/?show=terminal" target="_blank" rel="noopener">Open Cloud Shell</a>, paste this and press Enter. <span class="copy"><code id="server-command"></code><button type="button" data-copy="server-command">Copy</button></span></span></label>
+          <label class="tick"><input type="checkbox"><span>When it asks, paste your Instagram token once and press Enter. Nothing shows while you paste.</span></label>
+          <label class="answer">Finish code <small>The 6 characters it shows at the end</small>
+            <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="A1B2C3">
+          </label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Check and continue</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section class="step sheet" data-check="post" hidden>
+          <h2>Add your first post</h2>
+          <p>Add a post with a keyword, a DM and its Instagram link. <button id="first-post" type="button">Add a post</button></p>
+          <label class="tick"><input type="checkbox"><span>Comment your keyword on that post from a <b>different</b> account.</span></label>
+          <label class="tick"><input type="checkbox"><span>The DM arrived. It can take about 5 minutes, and it may be in <b>Message Requests</b>.</span></label>
+          <p class="result" role="status"></p>
+          <div class="actions">
+            <button class="next primary" type="submit">Check and finish</button>
+            <button class="back" type="button">Back</button>
+            <button class="skip" type="button" hidden>Skip this check</button>
+          </div>
+        </section>
+        <section id="setup-finished" class="sheet" hidden>
+          <h2 class="done">You're all set up</h2>
+          <p>autodm is watching your posts, even with your computer off. Add more posts whenever you like.</p>
+          <div class="actions"><button id="setup-close" class="primary" type="button">Go to my posts</button></div>
+        </section>
+      </form>
     </section>
 
-    <p id="problem" class="problem" role="alert" hidden></p>
-    <noscript><p class="problem">Turn on JavaScript to use the dashboard.</p></noscript>
+    <p id="problem" class="sheet" role="alert" hidden></p>
+    <noscript><p>Turn on JavaScript to use the dashboard.</p></noscript>
   </main>
 
   <p id="toast" role="status"></p>
 
   <template id="post-template">
-    <li class="panel post">
+    <li class="post">
       <div class="bar">
         <button class="open" type="button" aria-expanded="false">
-          <span class="name"></span>
-          <span class="detail"></span>
+          <span class="heading">
+            <span class="name"></span>
+            <span class="detail"></span>
+          </span>
+          <span class="flow">
+            <span class="chips"></span>
+            <svg class="arrow" viewBox="0 0 28 12" aria-hidden="true"><path d="M1 6h25M21 1l5 5-5 5"/></svg>
+            <span class="excerpt"></span>
+          </span>
         </button>
-        <button class="pause small" type="button"></button>
+        <button class="pause" type="button" role="switch"></button>
       </div>
       <form class="editor" hidden novalidate>
         <div class="fields">
-          <label>name <small>only you see this</small>
-            <input name="name" maxlength="80" placeholder="holiday photobooth">
+          <label>Name <small>Only shown here</small>
+            <input name="name" maxlength="80" placeholder="Spring giveaway">
           </label>
-          <label>instagram post link <small>leave empty for all recent posts</small>
+          <label>Instagram post link <small>Leave empty for all recent posts</small>
             <input name="post" type="url" inputmode="url" placeholder="https://www.instagram.com/p/...">
           </label>
-          <label>keywords <small>separate with commas</small>
-            <input name="keywords" autocapitalize="none" placeholder="link, code">
+          <label>Keywords <small>Use a different word for each post, so Instagram doesn't hide them as spam</small>
+            <input name="keywords" autocapitalize="none" placeholder="recipe, bread">
           </label>
-          <label>DM
+          <label>DM <small class="count"></small>
             <textarea name="message" rows="6" placeholder="here you go! ♡"></textarea>
-            <small class="count"></small>
           </label>
         </div>
-        <div class="preview" aria-label="preview">
-          <p class="where">comments</p>
-          <p class="comment"><b>someone</b> <span class="p-keyword"></span></p>
-          <p class="comment reply"><b>you</b> sent! ♡</p>
-          <p class="where">their DMs</p>
-          <p class="dm p-message"></p>
+        <div class="preview" aria-label="Preview">
+          <p class="where">On your post</p>
+          <p class="bubble comment p-keyword"></p>
+          <p class="bubble reply">sent! ♡</p>
+          <p class="where">In their DMs</p>
+          <p class="bubble dm p-message"></p>
         </div>
         <p class="error" role="alert"></p>
         <div class="actions">
-          <button class="save" type="submit">save</button>
-          <button class="save-draft small" type="button">save draft</button>
-          <button class="cancel small" type="button">cancel</button>
-          <button class="delete small" type="button">delete</button>
+          <button class="save primary" type="submit">Save</button>
+          <button class="save-draft" type="button">Save draft</button>
+          <button class="cancel" type="button">Cancel</button>
+          <button class="delete" type="button">Delete</button>
         </div>
       </form>
     </li>

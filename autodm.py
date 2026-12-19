@@ -9,6 +9,7 @@ Uses Meta's official Instagram API. Needs Python 3.9+ and nothing else.
   python3 autodm.py test      send ONE real DM (and public reply) and report what happened
   python3 autodm.py send "some text"
                               DM the one comment from the last 7 days with that text
+  python3 autodm.py catch-up  DM people who commented in the 7 days before setup
   python3 autodm.py limit     show what Instagram's real hourly DM limit looks like so far
   python3 autodm.py run       keep running and send DMs (Ctrl+C to stop)
 """
@@ -532,12 +533,11 @@ def recheck_skipped(db, rules):
     set_info(db, "keywords", current)
 
 
-def look_for_comments(db, token, config, save=True, older=False):
+def look_for_comments(db, token, config, save=True, older=False, skip=frozenset()):
     """Put everyone who commented a keyword on the waiting list. A post's comments are
     saved together, so stopping halfway can't leave any out."""
     user_id, username = get_info(db, "user_id"), get_info(db, "username")
     cutoff = max(0 if older else float(get_info(db, "started")), time.time() - REPLY_WINDOW)
-    skip = set(config.get("catch_up_skip", [])) if older else set()
     if save:
         recheck_skipped(db, config["rules"])
     everything = older or time.time() - float(get_info(db, "full_look") or 0) > FULL_LOOK
@@ -560,9 +560,8 @@ def look_for_comments(db, token, config, save=True, older=False):
         for c in reversed(comments):
             rule, word = find_match(config["rules"], c.get("text"), post["code"])
             mine = person_of(c) == user_id or name_of(c) == f"@{username.lower()}"
-            known = not skip.isdisjoint({fingerprint(person_of(c)), fingerprint(username_of(c))})
             rows.append((c["id"], post["id"], person_of(c),
-                         "pending" if rule and not mine and not known else "skipped", time.time(),
+                         "pending" if rule and not mine and username_of(c) not in skip else "skipped", time.time(),
                          username_of(c), word, post["code"], comment_time(c)))
         if save:
             with db:
@@ -576,25 +575,38 @@ def look_for_comments(db, token, config, save=True, older=False):
 
 
 def catch_up(db, config):
-    """Once, if config.json asks: "count" people who commented before setup, or
-    "send" to put them on the waiting list too."""
-    mode = config.get("catch_up")
-    if mode not in ("count", "send") or get_info(db, "caught_up") == mode:
-        return
-    people, comments = {}, look_for_comments(db, load_token(db), config, mode == "send", True)
-    for _, post, person, _, _, username, word, code, created in comments:
+    """Show who commented before setup, then put them on the waiting list if you say yes."""
+    people, token = {}, load_token(db)
+    for _, post, person, _, _, username, word, code, created in look_for_comments(
+            db, token, config, save=False, older=True):
         comment = {"username": username, "from": {"id": person}}
-        rule = find_rule(config["rules"], word, code)
-        if not already_messaged(db, post, comment, rule["message"]):
+        if not already_messaged(db, post, comment, find_rule(config["rules"], word, code)["message"]):
             who = person or username
             people[who] = min((created, name_of(comment)), people.get(who, (created, "~")))
-    set_info(db, "caught_up", mode)
-    log(f"Catch-up ({mode}): {len(people)} people commented in the last 7 days and haven't "
-        f"been DMed ({len(comments)} comments).")
-    oldest_first = sorted(people.values())
-    for n in range(0, len(oldest_first), 8):
-        log("Catch-up: " + ", ".join(f"{name} ({(time.time() - created) / DAY:.1f}d)"
-                                     for created, name in oldest_first[n:n + 8]))
+    if not people:
+        print("Nobody from the last 7 days is waiting for a DM.")
+        return 0
+    print(f"{len(people)} people commented your keywords in the last 7 days and haven't been DMed:\n")
+    for created, name in sorted(people.values()):
+        print(f"  {name}, {(time.time() - created) / DAY:.1f} days ago")
+    print("\nautodm can't tell if you already sent someone the link yourself.")
+    names = input("Usernames to leave out, separated by commas (or press Enter): ")
+    skip = {name.strip().lstrip("@").lower() for name in names.split(",")} - {""}
+    known = {name.lstrip("@") for _, name in people.values()}
+    if skip - known:
+        raise Stop(f"Not on the list: {', '.join(sorted(skip - known))}. Nothing was sent, so "
+                   "check the spelling and run this again.")
+    count = sum(name.lstrip("@") not in skip for _, name in people.values())
+    if not count:
+        raise Stop("That leaves nobody to DM.")
+    replies = input("Reply under their comments too? Type yes or no: ").strip().lower() == "yes"
+    if input(f"DM {count} people? Type yes: ").strip().lower() != "yes":
+        raise Stop("Nothing was sent.")
+    set_info(db, "catch_up_replies", "yes" if replies else "no")
+    look_for_comments(db, token, config, older=True, skip=skip)
+    print("They're on the waiting list, oldest first. If autodm is running, the first DMs go out "
+          "within a few minutes. If it isn't, start it with: python3 autodm.py run")
+    return 0
 
 
 def allowed_per_hour(db, config):
@@ -664,7 +676,7 @@ def check_once(db, config, send=True, limit=None):
         if deliver(db, token, user_id, comment, post_id, rule["message"].strip()):
             count, failures = count + 1, 0
             log(f"Sent a DM to {name_of(comment)}")
-            if created >= float(get_info(db, "started")) or config.get("catch_up_replies", True):
+            if created >= float(get_info(db, "started")) or get_info(db, "catch_up_replies") != "no":
                 reply_publicly(token, comment)
             time.sleep(float(config.get("seconds_between_dms", 2)))
         else:
@@ -928,7 +940,6 @@ def run(db):
         pause = int(config.get("check_every_seconds", 180))
         try:
             check_once(db, config)
-            catch_up(db, config)
             strikes = 0
             report = "; ".join(f"{what}: {kind}" for what, kind in sorted(usage_kinds.items()))
             kinds = re.sub(r"\d+(\.\d+)?%", "", report)
@@ -964,7 +975,7 @@ def run(db):
 
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else ""
-    if (command not in ("setup", "check", "preview", "test", "run", "send", "limit")
+    if (command not in ("setup", "check", "preview", "test", "run", "send", "limit", "catch-up")
             or len(sys.argv) != (3 if command == "send" else 2)):
         print(__doc__)
         return 1
@@ -983,6 +994,8 @@ def main():
             raise Stop("Run this first: python3 autodm.py setup")
         if command == "run":
             run(db)
+        elif command == "catch-up":
+            return catch_up(db, config)
         elif command == "send":
             return 0 if send_to(db, config, sys.argv[2]) else 1
         elif command == "preview":

@@ -53,11 +53,21 @@ async function handlePosts(request, env) {
   }
 }
 
+async function handleSetup(request, env) {
+  const problem = setupProblem(env);
+  if (problem) return json(500, { error: problem });
+  if (!(await loggedIn(request, env))) return json(401, { error: "Log in first." });
+  return json(200, { repo: env.GITHUB_REPO, hasToken: Boolean(env.GITHUB_TOKEN) });
+}
+
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/login") return handleLogin(request, env);
     if (pathname === "/api/posts") return handlePosts(request, env);
+    if (pathname === "/api/setup") return handleSetup(request, env);
+    // the checks in ../lib/checks.js haven't been ported, so the Set up page offers to skip them here
+    if (pathname === "/api/check") return json(400, { error: "This check only works on the Vercel version. You can skip it." });
     if (pathname.startsWith("/api/")) return json(404, { error: "Not found." });
     return env.ASSETS.fetch(request);
   },

@@ -1,6 +1,8 @@
 // Login sessions: a signed cookie, so there's no database to set up.
 const crypto = require("node:crypto");
 
+const { repository } = require("./github");
+
 const COOKIE = "autodm_session";
 const THIRTY_DAYS = 30 * 24 * 60 * 60;
 
@@ -14,8 +16,7 @@ function send(res, status, data) {
 function setupProblem() {
   if ((process.env.DASHBOARD_PASSWORD || "").length < 12)
     return "Set DASHBOARD_PASSWORD in Vercel to at least 12 characters, then redeploy.";
-  if (!process.env.GITHUB_TOKEN) return "Set GITHUB_TOKEN in Vercel, then redeploy.";
-  if (!/^[\w.-]+\/[\w.-]+$/.test(process.env.GITHUB_REPO || ""))
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repository()))
     return "Set GITHUB_REPO in Vercel, like yourname/autodm, then redeploy.";
   return null;
 }
@@ -23,7 +24,7 @@ function setupProblem() {
 // Changing the password or the GitHub token logs everyone out.
 function sign(text) {
   const key = crypto.createHash("sha256")
-    .update(`${process.env.DASHBOARD_PASSWORD}\n${process.env.GITHUB_TOKEN}`).digest();
+    .update(`${process.env.DASHBOARD_PASSWORD}\n${process.env.GITHUB_TOKEN || ""}`).digest();
   return crypto.createHmac("sha256", key).update(text).digest("hex");
 }
 

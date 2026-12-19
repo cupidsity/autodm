@@ -142,17 +142,13 @@ failed with error #10, then worked about half an hour later with the same token.
 
 ### Answer people who commented before setup (optional)
 
-autodm only answers comments made after `setup`. To also DM people who commented your
-keyword in the last 7 days:
+autodm only answers comments made after `setup`. To also DM people who commented your keyword in
+the last 7 days, run `python3 autodm.py catch-up`. It lists who they are, lets you leave people
+out, and sends nothing until you type yes. If autodm is on your server, run it there:
 
-1. Add `"catch_up": "count",` to `config.json`, on its own line above `"recent_posts"`.
-   While `run` is on (or on your server, after you push), the log shows how many people
-   there are and their usernames. These people aren't sent anything yet.
-2. Check the names. If you already sent someone the link by hand, autodm can't tell, so
-   they'd get it again.
-3. Change `"count"` to `"send"`. They get their DMs within a few minutes, oldest first.
-   To leave out the public replies, add `"catch_up_replies": false,` too.
-4. Once they're sent, delete those lines.
+```
+gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && python3 autodm.py catch-up" -- -t
+```
 
 | Command | What it does |
 | --- | --- |
@@ -161,6 +157,7 @@ keyword in the last 7 days:
 | `preview` | Shows recent comments and why each would or wouldn't get a DM |
 | `test` | Sends one real DM and public reply |
 | `send "text"` | Answers the one recent comment containing that text, after you confirm |
+| `catch-up` | DMs people who commented in the 7 days before setup |
 | `limit` | Shows what your real hourly DM limit looks like so far |
 | `run` | Keeps running until you press Ctrl+C |
 
@@ -270,12 +267,34 @@ everyone out.
 | `Access token is invalid or expired` | Copy the whole token again. The app secret and app ID won't work |
 | Names show as "someone" | Same fixes as #10. Don't use `run` until names appear, or people may get two DMs |
 | Your comment isn't in `preview` | Check that it isn't hidden on the post. It must be newer than `setup` |
+| Some people never get a DM | Instagram may be hiding their comments. See [When Instagram hides comments](#when-instagram-hides-comments) |
 | People get two DMs | Two copies are running. Stop the one on your computer |
 | The server didn't pick up a change | Wait a few minutes. It retries GitHub every minute, then uses it at the next check |
 | "this person already got the DM" | Test with another account. Each person only gets it once |
 | **Publish** is greyed out or the privacy link is invalid | The privacy page must be public. Open it in a private window to check |
 | "Users that haven't registered their developer accounts" | Close it. You don't need to add anyone under App roles |
 | `Found 2 matching comments` when using `send` | Use more of the comment's text, including emoji |
+
+## When Instagram hides comments
+
+**Use a different keyword for each post, and skip common ones like "link".** When a lot of people
+comment the same word, Instagram can treat it as spam and hide those comments. autodm can't see a
+hidden comment, so that person doesn't get a DM.
+
+This happened on the account autodm was built for. A post showed 15 comments but only 4 were
+visible, and all the hidden ones said "link". Switching to a word that fit the post worked.
+
+To prevent it, pick a word about the post, like "recipe", "resume" or "setup".
+
+If comments are already hidden:
+
+1. Compare the comment count with what you can see. Your Instagram notifications still list the
+   hidden ones.
+2. Add a new keyword on your dashboard and put it in your caption. **Keep the old keyword too,** so
+   people who already used it still get their DM if their comment comes back.
+3. In Instagram, open **Settings > Hidden Words** and turn off **Hide comments** and **Advanced
+   comment filtering**. You may see more spam, and hidden comments may not come back.
+4. Message anyone who's still hidden yourself.
 
 ## How many DMs you can send
 
@@ -304,7 +323,7 @@ skips public replies, and at 90% it waits 15 minutes.
   same message twice. Repeat comments are skipped without using up your rate limit.
 - People who don't follow you get the DM in their **Message Requests**.
 - Only comments made after `setup` are answered. Use `send` for one older comment, or the
-  catch-up in Part 4 for all of them.
+  `catch-up` command in Part 4 for all of them.
 - If autodm was off, it catches up on comments from the last 7 days.
 - Don't run two copies at the same time.
 - Nothing alerts you if autodm stops working, so check the log now and then.

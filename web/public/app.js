@@ -2,6 +2,16 @@ const $ = (selector, root = document) => root.querySelector(selector);
 let rules = [];
 let sha = null;
 let busy = false;
+let view = "all";
+let setup = { repo: "", hasToken: true };
+
+const VIEWS = {
+  all: ["All posts", "No posts yet. Add one, and people who comment your keyword will get your DM."],
+  on: ["On", "Nothing is on right now."],
+  paused: ["Paused", "Nothing is paused."],
+  draft: ["Drafts", "No drafts in this browser."],
+  setup: ["Set up", ""],
+};
 
 // drafts stay in this browser: config.json is public on github, and an unfinished post shouldn't be
 const DRAFTS_KEY = "autodm_drafts";
@@ -47,8 +57,8 @@ function show(loggedIn) {
   $("#login").hidden = loggedIn;
   $("#dashboard").hidden = !loggedIn;
   $("#logout").hidden = !loggedIn;
+  $("#sidebar").hidden = !loggedIn;
   if (!loggedIn) {
-    $("#summary").textContent = "your auto replies";
     $("#password").focus();
   }
 }
@@ -69,9 +79,14 @@ function toast(text) {
 async function load() {
   problem("");
   try {
-    ({ rules, sha } = await api("posts"));
+    setup = await api("setup");
     show(true);
-    render();
+    fillSetup();
+    if (setup.hasToken) {
+      ({ rules, sha } = await api("posts"));
+      render();
+    }
+    if (!setup.hasToken || (!rules.length && readProgress().done.length < STEPS.length)) showView("setup");
   } catch (error) {
     if (error.status === 401) show(false);
     else problem(error.message);
@@ -110,7 +125,7 @@ function read(form) {
 
 function preview(form) {
   const draft = read(form);
-  $(".p-keyword", form).textContent = draft.keywords[0] || "link";
+  $(".p-keyword", form).textContent = draft.keywords[0] || "your keyword";
   $(".p-message", form).textContent = draft.message || "Your DM shows up here.";
   const left = 1000 - new TextEncoder().encode(draft.message).length;
   $(".count", form).textContent = left < 0 ? `${-left} too long` : left < 200 ? `${left} left` : "";
@@ -125,16 +140,28 @@ function card(rule, index, draftId) {
   const isNew = index === -1;
   const error = $(".error", form);
 
-  const place = rule.post ? rule.post.replace(/^https:\/\/(www\.)?instagram\.com/, "").replace(/\/$/, "") : "all recent posts";
-  $(".name", item).textContent = isNew && !draftId ? "new post" : rule.name || (draftId ? "untitled" : place);
-  $(".detail", item).textContent = draftId ? "draft, not live yet" : isNew ? "" : `${rule.paused ? "paused" : "on"}, replies to “${(rule.keywords || []).join("”, “")}”${rule.name ? ` on ${place}` : ""}`;
+  const place = rule.post ? rule.post.replace(/^https:\/\/(www\.)?instagram\.com/, "").replace(/\/$/, "") : "All recent posts";
+  $(".name", item).textContent = isNew && !draftId ? "New post" : rule.name || (draftId ? "Untitled" : place);
+  const status = draftId ? "Draft, not live yet" : rule.paused ? "Paused" : "";
+  $(".detail", item).textContent = isNew && !draftId ? "" : [status, rule.name && !draftId && place].filter(Boolean).join(", ");
   item.classList.toggle("paused", Boolean(rule.paused));
-  pause.textContent = rule.paused ? "turn on" : "pause";
+  pause.setAttribute("aria-checked", !rule.paused);
+  pause.setAttribute("aria-label", `Reply to ${rule.name || place}`);
+
+  $(".flow", item).hidden = isNew && !draftId;
+  $(".chips", item).replaceChildren(...(rule.keywords || []).slice(0, 3).map((keyword) => {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = keyword;
+    return chip;
+  }));
+  $(".excerpt", item).textContent = rule.message || "No DM yet";
   item.classList.toggle("draft", Boolean(draftId));
+  item.dataset.state = draftId ? "draft" : isNew ? "new" : rule.paused ? "paused" : "on";
   pause.hidden = isNew;
   remove.hidden = isNew && !draftId;
   $(".save-draft", form).hidden = !isNew;
-  if (isNew) $(".save", form).textContent = "go live";
+  if (isNew) $(".save", form).textContent = "Go live";
 
   const fill = () => {
     form.elements.name.value = rule.name || "";
@@ -186,6 +213,7 @@ function card(rule, index, draftId) {
     }
     item.replaceWith(card(draft, -1, draft.id));
     summarize();
+    empty();
     toast("Draft saved in this browser. It's not live yet.");
   });
   $(".cancel", form).addEventListener("click", () => {
@@ -199,7 +227,7 @@ function card(rule, index, draftId) {
   remove.addEventListener("click", () => {
     if (!remove.classList.contains("sure")) {
       remove.classList.add("sure");
-      remove.textContent = "delete for good?";
+      remove.textContent = "Delete for good?";
       return;
     }
     if (draftId) {
@@ -216,14 +244,171 @@ function card(rule, index, draftId) {
 }
 
 function empty() {
-  $("#empty").hidden = $("#posts").children.length > 0;
+  const items = [...$("#posts").children];
+  for (const item of items) item.hidden = ![view, "new"].includes(item.dataset.state) && view !== "all";
+  $("#empty").hidden = view === "setup" || items.some((item) => !item.hidden);
+  $("#empty").textContent = VIEWS[view][1];
 }
 
+function showView(name) {
+  view = name;
+  $("#view-title").textContent = VIEWS[name][0];
+  $("#setup").hidden = name !== "setup";
+  $("#posts").hidden = $("#stats").hidden = name === "setup";
+  $("#add").hidden = !setup.hasToken || name === "setup";
+  if (name === "setup") showStep(nextStep());
+  for (const button of document.querySelectorAll("[data-view]")) {
+    if (button.dataset.view === name) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  }
+  empty();
+}
+
+const STEPS = [...document.querySelectorAll(".step")];
+const PROGRESS_KEY = "autodm_setup";
+let step = 0;
+
+// which steps are done is remembered in this browser only. typed tokens and codes never are.
+function readProgress() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY));
+    if (Array.isArray(saved?.done)) return { done: saved.done, ticked: saved.ticked || {} };
+  } catch {}
+  return { done: [], ticked: {} };
+}
+
+function saveProgress(progress) {
+  try {
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+  } catch {}
+}
+
+function nextStep() {
+  const { done } = readProgress();
+  const first = STEPS.findIndex((_, index) => !done.includes(index));
+  return first === -1 ? STEPS.length : first;
+}
+
+function say(text, good) {
+  const result = $(".result", STEPS[step]);
+  result.textContent = text;
+  result.classList.toggle("done", Boolean(good));
+}
+
+function showStep(index) {
+  step = index;
+  const { done, ticked } = readProgress();
+  const finished = index >= STEPS.length;
+  STEPS.forEach((item, position) => { item.hidden = position !== index; });
+  $("#setup-finished").hidden = !finished;
+  $("#setup-count").textContent = finished ? "" : `Step ${index + 1} of ${STEPS.length}`;
+  $("#progress").replaceChildren(...STEPS.map((item, position) => {
+    const dot = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("aria-label", `Step ${position + 1}: ${$("h2", item).textContent}${done.includes(position) ? ", done" : ""}`);
+    button.classList.toggle("finished", done.includes(position));
+    button.disabled = position > nextStep();
+    if (position === index) button.setAttribute("aria-current", "step");
+    button.addEventListener("click", () => showStep(position));
+    dot.append(button);
+    return dot;
+  }));
+  if (finished) return;
+  const current = STEPS[index];
+  current.querySelectorAll("[type=checkbox]").forEach((box, position) => { box.checked = Boolean(ticked[index]?.[position]); });
+  $(".back", current).hidden = index === 0;
+  $(".skip", current).hidden = true;
+  say(done.includes(index) ? "Done. You can check it again if you changed something." : "", done.includes(index));
+}
+
+function finishStep() {
+  const progress = readProgress();
+  progress.done = [...new Set([...progress.done, step])];
+  saveProgress(progress);
+  showStep(step + 1);
+  scrollTo({ top: 0 });
+}
+
+async function checkStep() {
+  const current = STEPS[step];
+  const { check } = current.dataset;
+  const boxes = [...current.querySelectorAll("[type=checkbox]")];
+  if (boxes.some((box) => !box.checked)) return say("Tick each part once you've done it.");
+  if (!check) return finishStep();
+  if (check === "post") {
+    if (!rules.some((rule) => !rule.paused)) return say("There's no post turned on yet. Add one first.");
+    return finishStep();
+  }
+  const answer = $(".answer input", current);
+  if (answer && !answer.value.trim()) return say(answer.name === "token" ? "Paste your token so it can be checked." : "Type in the code first.");
+  const button = $(".next", current);
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Checking...";
+  say("");
+  try {
+    const { message } = await api("check", "POST", { check, ...(answer && { [answer.name]: answer.value }) });
+    if (answer) answer.value = "";
+    finishStep();
+    toast(message);
+  } catch (failure) {
+    if (failure.status === 401) return show(false);
+    say(failure.message);
+    $(".skip", current).hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+$("#setup").addEventListener("submit", (event) => {
+  event.preventDefault();
+  checkStep();
+});
+for (const item of STEPS) {
+  $(".back", item).addEventListener("click", () => showStep(step - 1));
+  $(".skip", item).addEventListener("click", finishStep);
+  item.addEventListener("change", () => {
+    const progress = readProgress();
+    progress.ticked[step] = [...item.querySelectorAll("[type=checkbox]")].map((box) => box.checked);
+    saveProgress(progress);
+  });
+}
+$("#setup-close").addEventListener("click", () => showView("all"));
+
+function fillSetup() {
+  const token = new URLSearchParams({
+    name: "autodm dashboard",
+    description: "Lets the autodm dashboard save posts",
+    contents: "write",
+    expires_in: "none",
+  });
+  $("#token-link").href = `https://github.com/settings/personal-access-tokens/new?${token}`;
+  $("#repo-name").textContent = setup.repo;
+  $("#privacy-link").textContent = `${location.origin}/privacy`;
+  $("#server-command").textContent = `git clone https://github.com/${setup.repo}.git && bash ${setup.repo.split("/")[1]}/setup.sh`;
+}
+
+for (const button of document.querySelectorAll("[data-copy]"))
+  button.addEventListener("click", async () => {
+    const source = document.getElementById(button.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(source.textContent);
+      toast("Copied.");
+    } catch {
+      getSelection().selectAllChildren(source);
+      toast("Selected. Copy it from here.");
+    }
+  });
+
 function summarize() {
-  const on = rules.filter((rule) => !rule.paused).length;
-  const draftCount = readDrafts().length;
-  const draftText = draftCount ? `, ${draftCount} draft${draftCount === 1 ? "" : "s"}` : "";
-  $("#summary").textContent = `${on} on, ${rules.length - on} paused${draftText}`;
+  const live = rules.filter((rule) => !rule.paused);
+  const keywords = live.flatMap((rule) => rule.keywords || []).map((keyword) => keyword.toLowerCase());
+  $("#stat-on").textContent = live.length;
+  $("#stat-paused").textContent = rules.length - live.length;
+  $("#stat-drafts").textContent = readDrafts().length;
+  $("#stat-keywords").textContent = new Set(keywords).size;
 }
 
 function render() {
@@ -235,15 +420,24 @@ function render() {
   empty();
 }
 
+for (const button of document.querySelectorAll("[data-view]"))
+  button.addEventListener("click", () => showView(button.dataset.view));
+
 $("#add").addEventListener("click", () => {
   const list = $("#posts");
   if (!$(".new", list)) {
-    const item = card({ keywords: ["link"], message: GREETING }, -1);
+    const item = card({ message: GREETING }, -1);
     item.classList.add("new");
     list.prepend(item);
     empty();
   }
   $(".new [name=name]", list).focus();
+});
+
+$("#first-post").addEventListener("click", () => {
+  if (!setup.hasToken) return say("Finish the first step, so your dashboard can save posts.");
+  showView("all");
+  $("#add").click();
 });
 
 $("#login").addEventListener("submit", async (event) => {
