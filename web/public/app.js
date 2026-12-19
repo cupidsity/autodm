@@ -71,6 +71,8 @@ async function save(next, done) {
   }
 }
 
+const GREETING = "here you go! ♡\n\n";
+
 const words = (text, by) => text.split(by).map((word) => word.trim()).filter(Boolean);
 
 function read(form) {
@@ -138,6 +140,10 @@ function card(rule, index) {
   form.addEventListener("input", () => preview(form));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (isNew && form.elements.message.value.trim() === GREETING.trim()) {
+      error.textContent = "Add your links to the DM first.";
+      return;
+    }
     const edited = { ...read(form), paused: Boolean(rule.paused) };
     const next = isNew ? [edited, ...rules] : rules.map((old, i) => (i === index ? edited : old));
     run($(".save", form), next, "Saved.");
@@ -175,7 +181,7 @@ function render() {
 $("#add").addEventListener("click", () => {
   const list = $("#posts");
   if (!$(".new", list)) {
-    const item = card({ keywords: ["link"] }, -1);
+    const item = card({ keywords: ["link"], message: GREETING }, -1);
     item.classList.add("new");
     list.prepend(item);
     empty();
