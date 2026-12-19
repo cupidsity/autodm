@@ -969,12 +969,6 @@ def follow_rewritten_history():
 
 def run(db):
     log(f"Watching comments on @{get_info(db, 'username')}. Press Ctrl+C to stop.")
-    if os.environ.get("INVOCATION_ID") and not get_info(db, "hidden_report"):
-        set_info(db, "hidden_report", "done")
-        try:
-            find_hidden(db, load_config())
-        except Exception as e:
-            log(f"Hidden check stopped: {type(e).__name__}")
     problem, pace, strikes = None, None, 0
     reported, reported_at = None, 0
     started_with = os.path.getmtime(__file__)
