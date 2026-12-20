@@ -48,6 +48,7 @@ REPLY_WINDOW = 7 * DAY - 600  # Meta allows 7 days; stop 10 minutes early
 META_MAX = 750  # DMs to commenters per hour that Meta's docs allow (December 2026)
 SAFE_MAX = 675  # 90% of that, so a small miscount can't go over
 BATCH = 50  # DMs per pass, so new settings are picked up during a busy spell
+PASS_TIME = 300  # seconds per pass, for the same reason when DMs go out slowly
 FULL_LOOK = 12 * 3600  # how often to reread a whole week even when Meta's limit runs low
 # How many tries these get, because Meta says they can't work. Anything else gets MAX_TRIES.
 TRIES = {
@@ -99,7 +100,7 @@ usage_kinds = {}  # which of Meta's limits each request counted toward
 SLOW_DOWN = 70  # check less often and skip public replies, to save calls for DMs
 NEARLY_OUT = 90  # stop and wait
 SPAM_BLOCK = 368  # Meta's error when it blocks an account for a while for doing too much
-BLOCK_HOURS = 12  # how long to leave it alone after that
+BLOCK_HOURS = 12  # how long to leave it alone after that, unless config.json says otherwise
 
 state = {"more": False, "posts": 0, "told": 0, "limit_told": 0}
 page_cache = {"token": None, "time": 0, "page": None}
@@ -688,7 +689,7 @@ def caught_up_at(db, config):
             when = recent[len(recent) - most] + 3600
         recent.append(when)
         # the average random wait, plus the few seconds each DM takes
-        when += 1.125 * usual_gap(slow_start(db, when), config) + 5
+        when += sum(gap_range(slow_start(db, when), config)) / 2 + 5
     return int(when)
 
 
@@ -782,8 +783,14 @@ def load_config():
         zoneinfo.ZoneInfo(config.get("time_zone", "UTC"))
     except (zoneinfo.ZoneInfoNotFoundError, ValueError, TypeError):
         raise Stop('"time_zone" needs a name like "America/New_York".')
-    if int(config.get("reply_to_one_in", 1)) < 1:
-        raise Stop('"reply_to_one_in" must be 1 or more.')
+    if int(config.get("reply_to_one_in", 1)) < 0:
+        raise Stop('"reply_to_one_in" must be 1 or more, or 0 for no public replies.')
+    gap = config.get("seconds_between_dms", 2)
+    if not (isinstance(gap, (int, float)) and gap >= 0 or isinstance(gap, list) and len(gap) == 2
+            and all(isinstance(wait, (int, float)) for wait in gap) and 0 <= gap[0] <= gap[1]):
+        raise Stop('"seconds_between_dms" needs the shortest and longest wait, like [18, 22].')
+    if not 1 <= block_hours(config) <= 168:
+        raise Stop('"hours_after_block" must be from 1 to 168.')
     config["rules"] = [rule for rule in rules if not rule.get("paused")]
     return config
 
@@ -957,6 +964,21 @@ def blocked_until(db):
     return until if until > time.time() else 0
 
 
+def block_hours(config):
+    return float(config.get("hours_after_block", BLOCK_HOURS))
+
+
+def move_block(db, config):
+    """If "hours_after_block" changed during a block, move the next try to match."""
+    hours, before = block_hours(config), float(get_info(db, "blocked_hours") or BLOCK_HOURS)
+    if hours == before or not blocked_until(db):
+        return
+    set_info(db, "blocked_until", blocked_until(db) + (hours - before) * 3600)
+    set_info(db, "blocked_hours", hours)
+    left = max(0, blocked_until(db) - time.time()) / 3600
+    log(f"Moved the next try to {hours:g} hours after the block, so {left:.1f} hours from now.")
+
+
 def resting_until(db):
     """When to carry on after Instagram asked us to slow down, or 0. Saved for the same reason."""
     until = float(get_info(db, "resting_until") or 0)
@@ -964,17 +986,19 @@ def resting_until(db):
 
 
 def note_block(db, links=False):
-    """Stop all DMs and replies for 12 hours. Trying again sooner can make a spam block longer."""
+    """Stop all DMs and replies for a while. Trying again sooner can make a spam block longer."""
     if blocked_until(db):
         return
-    set_info(db, "blocked_until", time.time() + BLOCK_HOURS * 3600)
+    hours = block_hours(load_config())
+    set_info(db, "blocked_until", time.time() + hours * 3600)
+    set_info(db, "blocked_hours", hours)
     reason = ("Meta isn't letting this account send links for now" if links else
               "Meta blocked this account for now, because it looked like spam")
     log(f"{reason}. Nothing will be sent for "
-        f"{BLOCK_HOURS} hours. {waiting(db)} people stay on the waiting list.")
+        f"{hours:g} hours. {waiting(db)} people stay on the waiting list.")
     set_info(db, "alert_block", 0)  # each block is news
     alert(db, "block", f"**DMs are paused.** {reason}. "
-          f"autodm tries again in {BLOCK_HOURS} hours. {waiting(db)} people are waiting.")
+          f"autodm tries again in {hours:g} hours. {waiting(db)} people are waiting.")
     set_info(db, "tell_when_back", "yes")
 
 
@@ -1005,13 +1029,21 @@ def in_quiet_hours(config, when):
 
 
 def seconds_between(db, config):
-    """A random wait before the next DM, so they don't go out in a burst. After a spam block it's
-    45 to 90 seconds."""
-    return random.uniform(0.75, 1.5) * usual_gap(slow_start(db), config)
+    """A random wait before the next DM, so they don't go out in a burst."""
+    return random.uniform(*gap_range(slow_start(db), config))
 
 
-def usual_gap(pace, config):
-    return max(min(60, 3600 / pace) if pace < META_MAX else 0, float(config.get("seconds_between_dms", 2)))
+def gap_range(pace, config):
+    """The shortest and longest wait. "seconds_between_dms" is both, like [18, 22], or one usual
+    number. After a spam block the DMs are spread over the whole hour instead, if that's slower."""
+    usual = config.get("seconds_between_dms", 2)
+    low, high = usual if isinstance(usual, list) else (0.75 * float(usual), 1.5 * float(usual))
+    if pace < META_MAX:
+        # a bit under an even share, so it doesn't fall behind
+        share = 0.9 * 3600 / max(1, min(pace, int(config.get("max_dms_per_hour", SAFE_MAX))))
+        if share > (low + high) / 2:
+            return share * 2 / 3, share * 4 / 3
+    return low, high
 
 
 def limit_name(db):
@@ -1039,7 +1071,7 @@ def check_once(db, config, send=True, limit=None):
     """Look for new comments, then work through the waiting list, oldest first.
     Returns how many DMs were sent (or would be)."""
     token, user_id = load_token(db), get_info(db, "user_id")
-    state["more"], slowed, found = False, None, []
+    state["more"], slowed, found, began = False, None, [], time.time()
     if send:
         send_due_replies(db, config, token)
     try:
@@ -1101,7 +1133,7 @@ def check_once(db, config, send=True, limit=None):
                 log(f"Using {percent_used('sending DMs'):.0f}% of Instagram's limit for DMs. "
                     f"{waiting(db)} waiting. They'll all go out later.")
             break
-        if count >= BATCH:
+        if count >= BATCH or (count and time.time() - began > PASS_TIME):
             state["more"] = True
             break
         if deliver(db, token, user_id, comment, post_id, rule["message"].strip(), greeting_for(db, config, comment_id)):
@@ -1547,7 +1579,8 @@ def deliver(db, token, user_id, comment, post_id, message, greeting=""):
 def reply_later(db, config, token, comment, now=False):
     """Wait a few minutes before the public reply, so each DM isn't followed by a comment
     within seconds."""
-    if not now and random.randrange(int(config.get("reply_to_one_in", 1))):
+    one_in = int(config.get("reply_to_one_in", 1))
+    if not one_in or (not now and random.randrange(one_in)):
         return
     # at least this long, and at most 6 times as long: 5 to 30 minutes
     wait = 0 if now else float(config.get("seconds_before_reply", 300)) * random.uniform(1, 6)
@@ -1581,7 +1614,7 @@ def reply_publicly(db, config, token, comment):
     A problem here is only reported and returned, because the DM is what matters."""
     if status_of(db, comment["id"]) != "sent":
         return
-    if not config["public_replies"] or percent_used("public replies", "checking comments") >= SLOW_DOWN:
+    if not config["public_replies"] or not int(config.get("reply_to_one_in", 1)) or percent_used("public replies", "checking comments") >= SLOW_DOWN:
         return
     text = random.choice(config["public_replies"])
     parent = db.execute("SELECT parent FROM comments WHERE id=?", (comment["id"],)).fetchone()[0]
@@ -1676,6 +1709,7 @@ def run(db):
             time.sleep(pause)
             continue
         pause = int(config.get("check_every_seconds", 180))
+        move_block(db, config)
         if resting_until(db):  # a restart can't cut the wait short
             time.sleep(min(60, max(1, resting_until(db) - time.time())))
             continue
