@@ -67,6 +67,8 @@ minute, and picks up changes from your dashboard within a few.
 - **`{name}`** becomes the person's username and **`{keyword}`** becomes the word they commented, in
   greetings and messages.
 - **`reply_to_one_in`** in `config.json` posts a public reply for about one person in that many. 1 replies to everyone.
+- **`start_sending_at`** holds everything until then, once, like `"2027-01-31T10:00:00-05:00"`. The end
+  is your time zone.
 - **`quiet_hours`** with **`time_zone`** sends nothing during those hours, like `[1, 6]` and
   `"America/New_York"` for 1 to 6 AM. Everyone waits until after.
 - **A nicer address:** in Vercel, open **Settings > Domains > Add Existing** and type a name like

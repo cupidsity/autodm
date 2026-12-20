@@ -619,6 +619,11 @@ def load_config():
                       and all(isinstance(hour, int) and 0 <= hour <= 23 for hour in quiet)):
         raise Stop('"quiet_hours" needs two hours from 0 to 23, like [1, 6] for 1 to 6 AM.')
     try:
+        if config.get("start_sending_at"):
+            assert datetime.fromisoformat(config["start_sending_at"]).tzinfo
+    except (AssertionError, ValueError, TypeError):
+        raise Stop('"start_sending_at" needs a date, time and time zone, like "2027-01-31T10:00:00-05:00".')
+    try:
         zoneinfo.ZoneInfo(config.get("time_zone", "UTC"))
     except (zoneinfo.ZoneInfoNotFoundError, ValueError, TypeError):
         raise Stop('"time_zone" needs a name like "America/New_York".')
@@ -815,7 +820,11 @@ def slow_start(db):
 
 
 def is_quiet(config):
-    """True during the hours when nothing should be sent, like [1, 6] for 1 to 6 AM."""
+    """True during the hours when nothing should be sent, like [1, 6] for 1 to 6 AM, and before
+    "start_sending_at" if there is one."""
+    start_at = config.get("start_sending_at")
+    if start_at and time.time() < datetime.fromisoformat(start_at).timestamp():
+        return True
     if not config.get("quiet_hours"):
         return False
     start, end = config["quiet_hours"]
