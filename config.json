@@ -1,5 +1,13 @@
 {
   "rules": [],
+  "dm_greetings": [
+    "Here you go!",
+    "Hi {name}! Here you go.",
+    "Hey {name}, here's what you asked for!",
+    "Thanks for commenting {keyword}! Here it is.",
+    "As promised, here you go!",
+    "You said {keyword}, so here it is!"
+  ],
   "public_replies": [
     "Sent!",
     "Just sent it!",

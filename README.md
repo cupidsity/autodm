@@ -62,6 +62,14 @@ minute, and picks up changes from your dashboard within a few.
 - **Public replies** are posted under a comment about 5 minutes after that person's DM is sent. Change
   the list in your dashboard under **Settings**, or edit `public_replies` in `config.json`.
   Remove them all to only send DMs.
+- **Greetings** (`dm_greetings` in `config.json`) are a list of first lines. Each DM starts with the next one, then your message.
+  Change the list in your dashboard under **Settings**. Leave it empty to send only the message.
+- **`{name}`** becomes the person's username and **`{keyword}`** becomes the word they commented, in
+  greetings and messages.
+- **`reply_to_one_in`** in `config.json` posts a public reply for about one person in that many. 1 replies to everyone.
+- **`quiet_hours`** with **`time_zone`** sends nothing during those hours, like `[1, 6]` and
+  `"America/New_York"` for 1 to 6 AM. Everyone waits until after.
+- **`max_dms_per_day`** caps a whole day. While autodm is starting slowly it uses its own daily cap.
 - **A nicer address:** in Vercel, open **Settings > Domains > Add Existing** and type a name like
   `my-autodm.vercel.app`.
 
@@ -101,6 +109,22 @@ gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && python3 a
 ```
 
 You'll get a test message right away. If the server itself is off, it can't send an alert.
+
+#### Check on it with /status
+
+Type `/status` in your Discord server to see how many DMs are waiting, how many went out, and whether
+autodm is running. Only you can use it, and only you see the answer.
+
+1. In the [Discord developer portal](https://discord.com/developers/applications), click **New
+   Application** and name it.
+2. Open **OAuth2**, tick `bot` and `applications.commands`, then open the link at the bottom and add
+   the bot to your server. It doesn't need any permissions.
+3. Open **Bot**, click **Reset Token** and copy the token.
+4. Run this in Cloud Shell and paste the token when it asks:
+
+```
+gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && bash discord-setup.sh" -- -t
+```
 
 ### Watch, update or change the token
 
@@ -182,6 +206,7 @@ and 35 public replies in an hour. Its app and its Page were both new. If that ha
 
 - autodm stops sending for 12 hours, then tries one DM. If it's still blocked, it waits another 12.
 - After that it sends up to 20 an hour on the first day, 30 on the second, 45 on the third, and so on.
+  It also caps the whole day, at 120 on the first, 180 on the second and 270 on the third.
 - Nobody is dropped from the waiting list unless Meta's 7 days run out.
 - Don't restart autodm to try sooner. It remembers the block, and more tries could make it longer.
 

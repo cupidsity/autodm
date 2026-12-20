@@ -32,6 +32,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zoneinfo
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -507,13 +508,18 @@ def load_config():
     rules = config.get("rules")
     if not isinstance(rules, list) or not all(isinstance(x, dict) for x in rules):
         raise Stop('config.json needs a list called "rules".')
+    greetings = config.setdefault("dm_greetings", [])
+    if not isinstance(greetings, list) or not all(isinstance(x, str) and x.strip() for x in greetings):
+        raise Stop('"dm_greetings" needs to be a list of short texts, like ["Here you go!"]')
     for n, rule in enumerate(rules, 1):
         if not isinstance(rule.get("keywords"), list) or not any(rule["keywords"]):
             raise Stop(f'Rule {n} needs keywords, like "keywords": ["link"]')
         message = rule.get("message", "").strip()
         if not message:
             raise Stop(f"Rule {n} needs a message.")
-        if len(message.encode()) > 1000:
+        longest = max((len(fill_in(f"{greeting}\n\n{message}", "@" + "n" * 30, word).encode())
+                       for greeting in greetings or [""] for word in map(str, rule["keywords"])))
+        if longest > 1000:
             raise Stop(f"Rule {n}'s message is too long. Instagram allows 1000 bytes.")
         if rule.get("post") and not shortcode(rule["post"]):
             raise Stop(f"Rule {n}'s post should be a full Instagram post link.")
@@ -522,6 +528,16 @@ def load_config():
         raise Stop('"public_replies" needs to be a list of short texts, like ["Sent!"]')
     if int(config.get("check_every_seconds", 180)) < 15:
         raise Stop("check_every_seconds must be 15 or more.")
+    quiet = config.get("quiet_hours")
+    if quiet and not (isinstance(quiet, list) and len(quiet) == 2
+                      and all(isinstance(hour, int) and 0 <= hour <= 23 for hour in quiet)):
+        raise Stop('"quiet_hours" needs two hours from 0 to 23, like [1, 6] for 1 to 6 AM.')
+    try:
+        zoneinfo.ZoneInfo(config.get("time_zone", "UTC"))
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError, TypeError):
+        raise Stop('"time_zone" needs a name like "America/New_York".')
+    if int(config.get("reply_to_one_in", 1)) < 1:
+        raise Stop('"reply_to_one_in" must be 1 or more.')
     config["rules"] = [rule for rule in rules if not rule.get("paused")]
     return config
 
@@ -710,6 +726,22 @@ def slow_start(db):
     return min(META_MAX, int(20 * 1.5 ** min(days, 20)))
 
 
+def most_per_day(db, config):
+    """While starting slowly, also cap the whole day at 6 busy hours' worth."""
+    pace = slow_start(db)
+    most = pace * 6 if pace < META_MAX else META_MAX * 24
+    return min(most, int(config.get("max_dms_per_day", most)))
+
+
+def is_quiet(config):
+    """True during the hours when nothing should be sent, like [1, 6] for 1 to 6 AM."""
+    if not config.get("quiet_hours"):
+        return False
+    start, end = config["quiet_hours"]
+    hour = datetime.now(zoneinfo.ZoneInfo(config.get("time_zone", "UTC"))).hour
+    return start <= hour < end if start <= end else hour >= start or hour < end
+
+
 def seconds_between(db, config):
     """After a spam block, spread DMs out instead of sending them in a burst."""
     pace = slow_start(db)
@@ -756,7 +788,7 @@ def check_once(db, config, send=True, limit=None):
                        key=lambda row: row[6])
     count, failures, planned = 0, 0, set()
     for comment_id, post_id, person, username, word, code, created in queue:
-        comment = {"id": comment_id, "username": username, "from": {"id": person}}
+        comment = {"id": comment_id, "username": username, "from": {"id": person}, "keyword": word}
         if created < time.time() - REPLY_WINDOW:
             if send:
                 set_status(db, comment_id, "expired")
@@ -783,6 +815,14 @@ def check_once(db, config, send=True, limit=None):
                 log("Not sending anything until Meta's block is over. Trying again in "
                     f"{(blocked_until(db) - time.time()) / 3600:.1f} hours. {waiting(db)} waiting.")
             break
+        if is_quiet(config) and not limit:
+            break
+        if sent_since(db, time.time() - DAY) >= most_per_day(db, config):
+            if time.time() - state["told"] > 6 * 3600:
+                state["told"] = time.time()
+                log(f"Sent {most_per_day(db, config)} DMs in the last 24 hours, which is the limit for "
+                    f"now. {waiting(db)} waiting. They'll go out later.")
+            break
         most = allowed_per_hour(db, config)
         if sent_lately(db) >= most:
             if time.time() - state["told"] > 1800:
@@ -799,7 +839,7 @@ def check_once(db, config, send=True, limit=None):
         if count >= BATCH:
             state["more"] = True
             break
-        if deliver(db, token, user_id, comment, post_id, rule["message"].strip()):
+        if deliver(db, token, user_id, comment, post_id, rule["message"].strip(), next_greeting(db, config)):
             count, failures = count + 1, 0
             log(f"Sent a DM to {name_of(comment)}")
             if created >= float(get_info(db, "started")) or get_info(db, "catch_up_replies") != "no":
@@ -880,10 +920,12 @@ def answer_missed(db, config, path):
     if not people:
         raise Stop("Nobody on the list needs a DM.")
     comment, post_id, code, _, rule = people[0]
-    print(f"{len(people)} people to DM. The first is {name_of(comment)} on post {code}:\n\n{rule['message']}\n")
+    comment["keyword"], greeting = rule["keywords"][0], next_greeting(db, config)
+    print(f"{len(people)} people to DM. The first is {name_of(comment)} on post {code}:\n\n"
+          f"{greeting}\n\n{rule['message']}\n")
     if input(f"DM {name_of(comment)} as a test? Type yes: ").strip().lower() != "yes":
         raise Stop("Nothing was sent.")
-    if not deliver(db, load_token(db), get_info(db, "user_id"), comment, post_id, rule["message"].strip()):
+    if not deliver(db, load_token(db), get_info(db, "user_id"), comment, post_id, rule["message"].strip(), greeting):
         set_status(db, comment["id"], "failed")
         raise Stop("Instagram refused the test, so nobody else was DMed.")
     print("Instagram accepted the DM.")
@@ -926,12 +968,13 @@ def send_to(db, config, text):
                    "but need exactly 1. Nothing was sent.")
     post, comment, rule = matches[0]
     when = datetime.fromtimestamp(comment_time(comment)).strftime("%b %d %H:%M")
-    print(f'Comment: "{comment["text"]}" ({when}, post {post["code"]})\n\n{rule["message"]}\n')
+    comment["keyword"], greeting = find_match(rules, comment["text"], post["code"])[1], next_greeting(db, config)
+    print(f'Comment: "{comment["text"]}" ({when}, post {post["code"]})\n\n{greeting}\n\n{rule["message"]}\n')
     if already_messaged(db, post["id"], comment, rule["message"]):
         print(f"Note: {name_of(comment)} already got this DM.")
     if input("Send this DM? Type yes: ").strip().lower() != "yes":
         raise Stop("Nothing was sent.")
-    if not deliver(db, token, user_id, comment, post["id"], rule["message"].strip()):
+    if not deliver(db, token, user_id, comment, post["id"], rule["message"].strip(), greeting):
         return False
     print("Instagram accepted the DM.")
     reply_publicly(db, config, token, comment)
@@ -1117,8 +1160,24 @@ def find_page(db, token, user_id):
     return page
 
 
+def next_greeting(db, config):
+    """The next line from "dm_greetings", going down the list and then starting over."""
+    greetings = config.get("dm_greetings") or []
+    if not greetings:
+        return ""
+    turn = int(get_info(db, "greeting_turn") or 0) % len(greetings)
+    set_info(db, "greeting_turn", turn + 1)
+    return greetings[turn].strip()
+
+
+def fill_in(text, name, keyword):
+    return text.replace("{name}", name).replace("{keyword}", keyword)
+
+
 def send_dm(db, token, user_id, comment, message):
     """Send through the Page if there is one. If Meta won't allow that, use the direct way."""
+    name = f"@{username_of(comment)}" if username_of(comment) else "there"
+    message = fill_in(message, name, comment.get("keyword") or "your comment")
     body = {"recipient": {"comment_id": comment["id"]}, "message": {"text": message}}
     page, began = find_page(db, token, user_id), time.time()
     if page:
@@ -1146,13 +1205,15 @@ def send_dm(db, token, user_id, comment, message):
         set_info(db, "dm_route", "direct")
 
 
-def deliver(db, token, user_id, comment, post_id, message):
+def deliver(db, token, user_id, comment, post_id, message, greeting=""):
+    """Send one DM. Only the message is remembered, so a different greeting on top doesn't
+    make it count as a new one."""
     if blocked_until(db):
         raise Stop("Meta blocked this account for a while, because it looked like spam. Try again in "
                    f"{(blocked_until(db) - time.time()) / 3600:.1f} hours.")
     began = time.time()
     try:
-        send_dm(db, token, user_id, comment, message)
+        send_dm(db, token, user_id, comment, f"{greeting}\n\n{message}" if greeting else message)
     except (ApiError, NoPermission) as e:
         if getattr(e, "code", None) == SPAM_BLOCK:
             note_block(db)
@@ -1201,6 +1262,8 @@ def deliver(db, token, user_id, comment, post_id, message):
 def reply_later(db, config, token, comment, now=False):
     """Wait a few minutes before the public reply, so each DM isn't followed by a comment
     within seconds."""
+    if not now and random.randrange(int(config.get("reply_to_one_in", 1))):
+        return
     wait = 0 if now else float(config.get("seconds_before_reply", 300))
     if wait <= 0:
         return reply_publicly(db, config, token, comment)
@@ -1212,7 +1275,7 @@ def reply_later(db, config, token, comment, now=False):
 def send_due_replies(db, config, token):
     for comment_id, username, due in db.execute(
             "SELECT id, username, due FROM replies WHERE due<=? ORDER BY due", (time.time(),)).fetchall():
-        if blocked_until(db):
+        if blocked_until(db) or is_quiet(config):
             return
         with db:  # removed first, so a crash can't post the same reply twice
             db.execute("DELETE FROM replies WHERE id=?", (comment_id,))

@@ -175,13 +175,14 @@ textarea { resize: vertical; }
 
 #settings { max-width: 720px; margin: 20px auto 0; padding: 26px; }
 #settings > p:not(.error) { margin-top: 8px; color: var(--soft-ink); }
-#replies { display: grid; gap: 8px; margin: 18px 0 8px; padding: 0; list-style: none; }
-#replies li { display: flex; gap: 8px; }
-#replies input { flex: 1; min-width: 0; margin: 0; }
-#replies button { flex: none; min-height: 44px; background: none; color: var(--soft-ink); }
-#replies button:hover { background: var(--comment); color: var(--ink); }
-#settings #no-replies { margin: 18px 0 12px; }
-#add-reply { background: var(--comment); }
+#settings ul { display: grid; gap: 8px; margin: 18px 0 8px; padding: 0; list-style: none; }
+#settings li { display: flex; gap: 8px; }
+#settings li input { flex: 1; min-width: 0; margin: 0; }
+#settings li button { flex: none; min-height: 44px; background: none; color: var(--soft-ink); }
+#settings li button:hover { background: var(--comment); color: var(--ink); }
+#settings #no-greetings, #settings #no-replies { margin: 18px 0 12px; }
+#add-greetings, #add-replies { background: var(--comment); }
+#add-greetings + h2 { margin-top: 34px; }
 #settings .error { margin-top: 14px; }
 #settings .actions { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
 
