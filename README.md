@@ -119,7 +119,8 @@ dashboard shows a command to run once. If your server stops answering, it says s
 
 #### Check on it with /status
 
-Type `/status` in your Discord server to see how many DMs are waiting, how many went out, and whether
+Type `/status` in your Discord server to see how many DMs are waiting, when they
+should all be sent, how many went out, and whether
 autodm is running. Only you can use it, and only you see the answer.
 
 1. In the [Discord developer portal](https://discord.com/developers/applications), click **New
@@ -175,6 +176,9 @@ Don't run it there and on the server at the same time, or people could get two D
 | `No linked Facebook Page found` | Link the Page to Instagram, assign it to your system user, then make a new token with all seven permissions (**Settings > Redo setup**, steps 2 to 5) |
 | `Access token is invalid or expired` | Copy the whole token again. The app secret and app ID won't work |
 | `We limit how often you can post, comment or do other things` (368) | Meta's spam block. Leave autodm running and wait. See [How many DMs you can send](#how-many-dms-you-can-send) |
+| `Service temporarily unavailable` (2/1545133) | Instagram refused a DM to that one person. autodm tries once more a day later |
+| `invalid for a private reply` (100/2534025) | The comment was deleted, is over 7 days old, or was on a Live that ended. autodm skips it |
+| `A DM failed, trying again` (2 or 1) | Meta had a problem. autodm tries again with the same words, waiting longer each time, up to 20 tries |
 | Names show as "someone" | Same fixes as #10. Don't use `run` until names appear, or people may get two DMs |
 | Your comment isn't in `preview` | Check that it isn't hidden on the post. It must be newer than `setup` |
 | The comment count is higher than what you see, or some people never get a DM | Instagram may be hiding their comments. See [When Instagram hides comments](#when-instagram-hides-comments) |
@@ -204,7 +208,8 @@ again an hour later, so people still get their DM.
 You don't need to change any settings for this:
 
 - autodm pauses DMs when Meta says 90% of the limit is used, and continues as it frees up.
-- If Meta says it's too many, autodm waits, lowers its own limit, and slowly works back up.
+- If Meta says it's too many, everything stops and waits. autodm lowers its own limit, then slowly
+  works back up. Restarting doesn't cut the wait short.
 - Everyone stays on the waiting list, oldest first, for up to 7 days.
 
 **autodm stops at 200 an hour by itself**, with 11 to 22 seconds between DMs. You can raise
