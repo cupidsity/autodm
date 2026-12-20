@@ -226,7 +226,8 @@ def call(method, path, token, params=None, body=None, versioned=True):
         headers["Authorization"] = f"Bearer {token}"
     data = json.dumps(body).encode() if body is not None else None
     what = {"messages": "sending DMs", "comments": "checking comments",
-            "replies": "public replies", "media": "finding posts"}.get(path.split("/")[-1], "")
+            "replies": "checking comments" if method == "GET" else "public replies",
+            "media": "finding posts"}.get(path.split("/")[-1], "")
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=30) as res:
@@ -346,6 +347,54 @@ def new_comments(token, db, post_id, cutoff, everything=False):
     return found
 
 
+def my_comments(token, db, post_id):
+    """The comments you left on your own post, like a pinned one. Meta doesn't say which is pinned,
+    and it can be older than everything else, so every page gets read twice a day to find them."""
+    user_id, username = get_info(db, "user_id"), (get_info(db, "username") or "").lower()
+    saved = json.loads(get_info(db, f"mine_{post_id}") or '{"time": 0, "ids": [], "gone": []}')
+    if time.time() - saved["time"] > FULL_LOOK and percent_used("checking comments") < SLOW_DOWN:
+        ids, after = [], None
+        for _ in range(100):
+            page = call("GET", f"{post_id}/comments", token,
+                        {"fields": "id,username,from", "limit": 50, **({"after": after} if after else {})})
+            ids += [c["id"] for c in page.get("data", [])
+                    if person_of(c) == user_id or (username and username_of(c) == username)]
+            following = page.get("paging", {}).get("cursors", {}).get("after")
+            if not following or following == after:
+                break
+            after = following
+        saved.update(time=time.time(), ids=ids)
+        set_info(db, f"mine_{post_id}", json.dumps(saved))
+    # plus any new ones since then
+    newer = [row[0] for row in db.execute(
+        "SELECT id FROM comments WHERE post=? AND parent='' AND username!='' AND username=?", (post_id, username))]
+    return [c for c in dict.fromkeys(saved["ids"] + newer) if c not in saved["gone"]], saved
+
+
+def new_replies(token, db, post_id, cutoff):
+    """Replies under your own comments that aren't in the history yet."""
+    mine, saved = my_comments(token, db, post_id)
+    found = []
+    for parent in mine:
+        after = None
+        try:
+            for _ in range(100):
+                page = call("GET", f"{parent}/replies", token, {
+                    "fields": "id,text,timestamp,username,from", "limit": 50, **({"after": after} if after else {})})
+                found += [{**c, "parent": parent} for c in page.get("data", [])
+                          if comment_time(c) >= cutoff and not is_done(db, c["id"])]
+                following = page.get("paging", {}).get("cursors", {}).get("after")
+                if not following or following == after:
+                    break
+                after = following
+        except ApiError as e:
+            if e.code != 100:
+                raise
+            saved["gone"].append(parent)  # you deleted it
+            set_info(db, f"mine_{post_id}", json.dumps(saved))
+    return found
+
+
 # ---------- history ----------
 
 def open_db():
@@ -357,6 +406,8 @@ def open_db():
     for column in ("username", "message"):  # added later, so older files need them
         if column not in have:
             db.execute(f"ALTER TABLE comments ADD COLUMN {column} TEXT DEFAULT ''")
+    if "parent" not in have:  # for a reply, the comment it's under
+        db.execute("ALTER TABLE comments ADD COLUMN parent TEXT DEFAULT ''")
     if "greeting" not in have:  # so a second try sends the same words as the first
         db.execute("ALTER TABLE comments ADD COLUMN greeting TEXT")
     if "keyword" not in have:
@@ -813,18 +864,25 @@ def look_for_comments(db, token, config, save=True, older=False, skip=frozenset(
             complete = False
             log(f"Couldn't read the comments on {post['code']}, will try again: {e}")
             continue
+        try:
+            comments = new_replies(token, db, post["id"], cutoff) + comments
+        except (ApiError, NoPermission) as e:  # the comments above still count
+            if getattr(e, "rate_limited", False):
+                raise
+            complete = False
+            log(f"Couldn't read the replies to your comments on {post['code']}, will try again: {e}")
         rows = []
         for c in reversed(comments):
             rule, word = find_match(config["rules"], c.get("text"), post["code"])
             mine = person_of(c) == user_id or name_of(c) == f"@{username.lower()}"
             rows.append((c["id"], post["id"], person_of(c),
                          "pending" if rule and not mine and username_of(c) not in skip else "skipped", time.time(),
-                         username_of(c), word, post["code"], comment_time(c)))
+                         username_of(c), word, post["code"], comment_time(c), c.get("parent", "")))
         if save:
             with db:
                 db.executemany("""INSERT OR IGNORE INTO comments
-                    (id, post, person, status, time, username, keyword, code, created)
-                    VALUES (?,?,?,?,?,?,?,?,?)""", rows)
+                    (id, post, person, status, time, username, keyword, code, created, parent)
+                    VALUES (?,?,?,?,?,?,?,?,?,?)""", rows)
         found += [row for row in rows if row[3] == "pending"]
     if save and everything and complete:
         set_info(db, "full_look", time.time())
@@ -834,7 +892,7 @@ def look_for_comments(db, token, config, save=True, older=False, skip=frozenset(
 def catch_up(db, config):
     """Show who commented before setup, then put them on the waiting list if you say yes."""
     people, token = {}, load_token(db)
-    for _, post, person, _, _, username, word, code, created in look_for_comments(
+    for _, post, person, _, _, username, word, code, created, _ in look_for_comments(
             db, token, config, save=False, older=True):
         comment = {"username": username, "from": {"id": person}}
         if not already_messaged(db, post, comment, find_rule(config["rules"], word, code)["message"]):
@@ -1496,8 +1554,11 @@ def reply_publicly(db, config, token, comment):
     if not config["public_replies"] or percent_used("public replies", "checking comments") >= SLOW_DOWN:
         return
     text = random.choice(config["public_replies"])
+    parent = db.execute("SELECT parent FROM comments WHERE id=?", (comment["id"],)).fetchone()[0]
+    if parent and username_of(comment):  # the whole thread sees it, so say who it's for
+        text = f"@{username_of(comment)} {text}"
     try:
-        call("POST", f"{comment['id']}/replies", token, body={"message": text})
+        call("POST", f"{parent or comment['id']}/replies", token, body={"message": text})
         log(f'Replied "{text}" to {name_of(comment)}')
     except (ApiError, Stop) as e:
         log(f"The DM was sent, but the public reply failed: {e}")

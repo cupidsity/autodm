@@ -208,6 +208,7 @@ again an hour later, so people still get their DM.
 You don't need to change any settings for this:
 
 - autodm pauses DMs when Meta says 90% of the limit is used, and continues as it frees up.
+- Replies under your own comments count too, so people can reply to your pinned comment with the keyword.
 - If Meta says it's too many, everything stops and waits. autodm lowers its own limit, then slowly
   works back up. Restarting doesn't cut the wait short.
 - Everyone stays on the waiting list, oldest first, for up to 7 days.
