@@ -523,7 +523,13 @@ def status_now(db):
         state = "settings"
     blocked, pace = blocked_until(db), slow_start(db)
     oldest = db.execute("SELECT MIN(created) FROM comments WHERE status IN ('pending','retry')").fetchone()[0]
+    first = int(now // 3600) - 167  # the dashboard's chart covers 7 days
+    counts = dict(db.execute("SELECT CAST(time / 3600 AS INTEGER), COUNT(*) FROM comments "
+                             "WHERE status='sent' AND time>=? GROUP BY 1", (first * 3600,)))
     return {
+        "limit": min(pace, most),
+        "from": first,
+        "hours": [counts.get(hour, 0) for hour in range(first, first + 168)],
         "state": "blocked" if blocked and state != "settings" else state,
         "again": int(blocked),
         "waiting": waiting(db),

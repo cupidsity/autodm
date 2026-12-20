@@ -63,7 +63,8 @@ function show(loggedIn) {
   $("#login").hidden = loggedIn;
   $("#dashboard").hidden = !loggedIn;
   $("#logout").hidden = !loggedIn;
-  $("#sidebar").hidden = !loggedIn;
+  $("#header").hidden = !loggedIn;
+  $("#shell").classList.toggle("inside", loggedIn);
   if (!loggedIn) {
     $("#password").focus();
   }
@@ -276,13 +277,20 @@ function empty() {
   $("#empty").textContent = VIEWS[view][1];
 }
 
+function hello() {
+  const hour = new Date().getHours();
+  return hour < 5 || hour > 17 ? "Good evening!" : hour < 12 ? "Good morning!" : "Good afternoon!";
+}
+$("#view-title").textContent = hello();
+
 function showView(name) {
   view = name;
-  $("#view-title").textContent = VIEWS[name][0];
+  $("#view-title").textContent = name === "all" ? hello() : VIEWS[name][0];
   $("#setup").hidden = name !== "setup";
   $("#settings").hidden = name !== "settings";
-  $("#posts").hidden = $("#stats").hidden = OTHER_PAGES.includes(name);
-  $("#status").hidden = OTHER_PAGES.includes(name) || !$("#status-title").textContent;
+  $("#themes").hidden = name !== "settings";
+  $("#posts").hidden = OTHER_PAGES.includes(name);
+  showOverview();
   $("#add").hidden = !setup.hasToken || OTHER_PAGES.includes(name);
   if (name === "setup") showStep(nextStep());
   for (const button of document.querySelectorAll("[data-view]")) {
@@ -290,6 +298,102 @@ function showView(name) {
     else button.removeAttribute("aria-current");
   }
   empty();
+}
+
+// the numbers only show on the first page, once there's something to show
+function showOverview() {
+  const ready = Boolean($("#status-title").textContent);
+  $("#overview").hidden = view !== "all" || !ready;
+  $("#posts-title").hidden = view !== "all" || !ready;
+}
+
+for (const [name, [label]] of Object.entries(THEMES)) {
+  const choice = document.createElement("label");
+  const radio = document.createElement("input");
+  const swatch = document.createElement("span");
+  radio.type = "radio";
+  radio.name = "theme";
+  radio.value = name;
+  radio.checked = name === currentTheme();
+  radio.addEventListener("change", () => {
+    useTheme(name);
+    try {
+      localStorage.setItem(THEME_KEY, name);
+    } catch {
+      toast("This browser won't remember your colors. Private browsing can cause that.");
+    }
+  });
+  swatch.className = "swatch";
+  swatch.dataset.theme = name;
+  swatch.append(document.createElement("i"), document.createElement("i"));
+  choice.append(radio, swatch, label);
+  $("#swatches").append(choice);
+}
+
+const DAY_NAMES = { weekday: "short" };
+
+// the server counts by the hour, so each bar is a day in this browser's time zone
+function daysFrom(status) {
+  const days = [];
+  for (let back = 6; back >= 0; back -= 1) {
+    const day = new Date();
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() - back);
+    days.push({ day, sent: 0 });
+  }
+  status.hours.forEach((sent, index) => {
+    const when = new Date((status.from + index) * 3600_000);
+    const found = days.findLast(({ day }) => when >= day);
+    if (found) found.sent += sent;
+  });
+  return days;
+}
+
+function showWeek(status) {
+  $("#week").hidden = !status?.hours;
+  if (!status?.hours) return;
+  const days = daysFrom(status);
+  const most = Math.max(...days.map(({ sent }) => sent));
+  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000].find((size) => size * 4 >= most) || 5000;
+  const line = (value) => {
+    const item = document.createElement("li");
+    item.textContent = value.toLocaleString();
+    return item;
+  };
+  $("#chart-lines").replaceChildren(...[4, 3, 2, 1, 0].map((row) => line(row * step)));
+  $("#bars").replaceChildren(...days.map(({ day, sent }, index) => {
+    const item = document.createElement("li");
+    const bar = document.createElement("i");
+    const value = document.createElement("b");
+    const name = document.createElement("span");
+    bar.style.height = `${(sent / (step * 4)) * 100}%`;
+    value.textContent = sent.toLocaleString();
+    name.textContent = index === 6 ? "Today" : day.toLocaleDateString([], DAY_NAMES);
+    item.classList.toggle("today", index === 6);
+    bar.append(value);
+    item.append(bar, name);
+    return item;
+  }));
+  $("#week-total").textContent = days.reduce((sum, { sent }) => sum + sent, 0).toLocaleString();
+}
+
+const SEGMENTS = 21;
+for (let index = 0; index < SEGMENTS; index += 1) {
+  const angle = Math.PI * (1 - index / (SEGMENTS - 1));
+  const at = (radius) => [110 + radius * Math.cos(angle), 112 - radius * Math.sin(angle)];
+  const segment = document.createElementNS("http://www.w3.org/2000/svg", "line");
+  const [[x1, y1], [x2, y2]] = [at(76), at(99)];
+  for (const [key, value] of Object.entries({ x1, y1, x2, y2 })) segment.setAttribute(key, value.toFixed(1));
+  $("#dial").append(segment);
+}
+
+function showPace(status) {
+  $("#pace").hidden = !status?.limit;
+  if (!status?.limit) return;
+  const lit = Math.ceil(Math.min(1, status.hour / status.limit) * SEGMENTS);
+  [...$("#dial").children].forEach((segment, index) => segment.classList.toggle("lit", index < lit));
+  $("#pace-sent").textContent = status.hour;
+  $("#pace-most").textContent = `of ${status.limit}`;
 }
 
 const clock = (seconds) => {
@@ -304,6 +408,8 @@ const dashboardLogin = () => `${location.origin}${HOME.replace(/\/$/, "")} ${set
 
 function showStatus({ status }) {
   if (!status && !rules.length) return; // still setting up, and that connects it
+  showWeek(status);
+  showPace(status);
 
   const quietFor = status ? Date.now() / 1000 - status.at : 0;
   const lost = quietFor > 15 * 60; // it checks in at least every 5 minutes
@@ -323,11 +429,11 @@ function showStatus({ status }) {
   $("#status").dataset.state = state;
   $("#status-title").textContent = title;
   $("#status-detail").textContent = [detail, ...extra].join(" ");
-  $("#status-numbers").hidden = !status;
-  for (const name of ["waiting", "hour", "day"]) $(`#status-${name}`).textContent = status?.[name] ?? "";
+  $("#stats").hidden = !status;
+  for (const name of ["waiting", "hour", "day"]) $(`#status-${name}`).textContent = (status?.[name] ?? 0).toLocaleString();
   $("#status-connect").hidden = Boolean(status);
   $("#status-command").textContent = `gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && python3 autodm.py dashboard ${dashboardLogin()}"`;
-  $("#status").hidden = OTHER_PAGES.includes(view);
+  showOverview();
 }
 
 async function checkStatus() {
