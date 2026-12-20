@@ -188,6 +188,7 @@ gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && python3 a
 | `send "text"` | Answers the one recent comment containing that text, after you confirm |
 | `catch-up` | DMs people who commented in the 7 days before setup |
 | `limit` | Shows what your real hourly DM limit looks like so far |
+| `dashboard` | Shows how autodm is doing on your dashboard, which has the full command |
 | `alerts` | Sends you a Discord message when something stops working |
 | `run` | Keeps running until you press Ctrl+C |
 
@@ -322,6 +323,12 @@ gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && python3 a
 ```
 
 You'll get a test message right away. If the server itself is off, it can't send an alert.
+
+### See how it's doing on your dashboard
+
+**All posts** shows whether autodm is running, how many people are waiting, and how many DMs went out.
+The first time, it shows a command to run in Cloud Shell, which connects your server to it. If your
+server stops answering, the dashboard says so after 15 minutes.
 
 ### Check on it with /status
 

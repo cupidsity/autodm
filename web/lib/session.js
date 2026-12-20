@@ -65,4 +65,28 @@ function fromThisSite(req) {
   }
 }
 
-module.exports = { send, setupProblem, same, start, end, loggedIn, fromThisSite };
+// the server sends this key along with its status. it can't be used to log in or change anything.
+const statusKey = () => sign("server status").slice(0, 40);
+
+// the repo is usually public, so the status is locked before it's stored there
+const lockKey = () => Buffer.from(sign("stored status"), "hex");
+
+function lock(data) {
+  const start = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", lockKey(), start);
+  const body = Buffer.concat([cipher.update(JSON.stringify(data), "utf8"), cipher.final()]);
+  return Buffer.concat([start, cipher.getAuthTag(), body]).toString("base64");
+}
+
+function unlock(text) {
+  try {
+    const bytes = Buffer.from(text, "base64");
+    const decipher = crypto.createDecipheriv("aes-256-gcm", lockKey(), bytes.subarray(0, 12));
+    decipher.setAuthTag(bytes.subarray(12, 28));
+    return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8"));
+  } catch {
+    return null; // empty, or from before the password or token changed
+  }
+}
+
+module.exports = { send, setupProblem, same, start, end, loggedIn, fromThisSite, statusKey, lock, unlock };

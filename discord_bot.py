@@ -11,7 +11,6 @@ import os
 import sqlite3
 import subprocess
 import sys
-import time
 
 import discord
 from discord import app_commands
@@ -34,36 +33,26 @@ def is_running():
 def status_text(running=None):
     db = sqlite3.connect(f"file:{autodm.DB_FILE}?mode=ro", uri=True, timeout=10)
     try:
-        now, waiting = time.time(), autodm.waiting(db)
-        config = autodm.load_config()
-        blocked, pace = autodm.blocked_until(db), autodm.slow_start(db)
-        replies = db.execute("SELECT COUNT(*) FROM replies").fetchone()[0]
-        oldest = db.execute("SELECT MIN(created) FROM comments WHERE status IN ('pending','retry')").fetchone()[0]
-        failed = db.execute("SELECT COUNT(*) FROM comments WHERE status='failed' AND time>?",
-                            (now - 7 * autodm.DAY,)).fetchone()[0]
-        if running is False:
-            state = "🔴 Not running"
-        elif blocked:
-            state = f"🟠 Paused by Meta. Tries again <t:{blocked:.0f}:R>"
-        elif autodm.is_quiet(config):
-            state = "🌙 Quiet hours. DMs go out after"
-        else:
-            state = "🟢 Running"
-        lines = [f"**{state}**",
-                 f"Waiting for a DM: **{waiting}**",
-                 f"Sent: **{autodm.sent_since(db, now - 3600)}** in the last hour, "
-                 f"**{autodm.sent_since(db, now - autodm.DAY)}** in the last 24 hours"]
-        if pace < autodm.META_MAX:
-            lines.append(f"Speed limit for now: {pace} an hour")
-        if replies:
-            lines.append(f"Public replies waiting: {replies}")
-        if oldest:
-            lines.append(f"First person runs out of time <t:{oldest + autodm.REPLY_WINDOW:.0f}:R>")
-        if failed:
-            lines.append(f"Failed this week: {failed}")
-        return "\n".join(lines)
+        status = autodm.status_now(db)
     finally:
         db.close()
+    state = "🔴 Not running" if running is False else {
+        "settings": "🔴 Stopped. There's a problem in the settings",
+        "blocked": f"🟠 Paused by Meta. Tries again <t:{status['again']}:R>",
+        "quiet": "🌙 Quiet hours. DMs go out after",
+        "running": "🟢 Running"}[status["state"]]
+    lines = [f"**{state}**",
+             f"Waiting for a DM: **{status['waiting']}**",
+             f"Sent: **{status['hour']}** in the last hour, **{status['day']}** in the last 24 hours"]
+    if status["pace"]:
+        lines.append(f"Speed limit for now: {status['pace']} an hour")
+    if status["replies"]:
+        lines.append(f"Public replies waiting: {status['replies']}")
+    if status["deadline"]:
+        lines.append(f"First person runs out of time <t:{status['deadline']}:R>")
+    if status["failed"]:
+        lines.append(f"Failed this week: {status['failed']}")
+    return "\n".join(lines)
 
 
 class StatusBot(discord.Client):

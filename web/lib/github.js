@@ -63,4 +63,30 @@ async function save(config, sha) {
   return saved.content.sha;
 }
 
-module.exports = { repository, request, load, save, GitHubError };
+// The server's latest status, kept in the repo so there's no database to set up. It's a commit with
+// no branch, so it never shows up in the history, and the server's git pull doesn't see it.
+const STATUS = "autodm/status";
+
+async function saveStatus(text) {
+  const tree = await request("POST", "/git/trees", { tree: [{ path: "status", mode: "100644", type: "blob", content: text }] });
+  const who = { name: "autodm", email: "autodm@localhost" };
+  const { sha } = await request("POST", "/git/commits", { message: "autodm status", tree: tree.sha, parents: [], author: who });
+  try {
+    await request("PATCH", `/git/refs/${STATUS}`, { sha, force: true });
+  } catch {
+    await request("POST", "/git/refs", { ref: `refs/${STATUS}`, sha }); // the first time
+  }
+}
+
+async function loadStatus() {
+  let latest;
+  try {
+    latest = await request("GET", `/git/ref/${STATUS}`);
+  } catch {
+    return ""; // nothing has been saved yet
+  }
+  const file = await request("GET", `/contents/status?ref=${latest.object.sha}`);
+  return Buffer.from(file.content, "base64").toString("utf8");
+}
+
+module.exports = { repository, request, load, save, saveStatus, loadStatus, GitHubError };
