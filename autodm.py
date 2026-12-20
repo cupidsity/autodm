@@ -1568,7 +1568,7 @@ def deliver(db, token, user_id, comment, post_id, message, greeting=""):
         set_info(db, "tell_when_back", "no")
         set_info(db, "alert_back", 0)
         alert(db, "back", f"**DMs are working again.** {waiting(db)} people are still waiting, and "
-              f"autodm is sending up to {slow_start(db)} an hour for now.")
+              f"autodm is sending up to {status_now(db)['limit']} an hour for now.")
     note_dm_usage(db)
     links = len(re.findall(r"https?://", message))
     log(f"DM timing: {took:.1f} seconds, {links} link(s), {len(message)} characters, "
