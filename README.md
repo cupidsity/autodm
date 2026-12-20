@@ -137,7 +137,10 @@ Edit `config.json` and replace the example with your own:
 - **`max_dms_per_hour`** can stay at 750, the most autodm will send. Your real limit may be
   lower, and autodm slows down by itself when you get close to it. See
   [How many DMs you can send](#how-many-dms-you-can-send).
-- **`{name}`** in a message becomes the person's username, like "hi {name}!".
+- **`dm_greetings`** is a list of first lines. Each DM starts with the next one, then your message.
+  Change the list in your dashboard under **Settings**. Leave it empty to send only the message.
+- **`{name}`** becomes the person's username and **`{keyword}`** becomes the word they commented, in
+  greetings and messages.
 - **`reply_to_one_in`** posts a public reply for about one person in that many. 1 replies to everyone.
 - **`quiet_hours`** with **`time_zone`** sends nothing during those hours, like `[1, 6]` and
   `"America/New_York"` for 1 to 6 AM. Everyone waits until after.
@@ -328,9 +331,9 @@ autodm is running. Only you can use it, and only you see the answer.
 
 1. In the [Discord developer portal](https://discord.com/developers/applications), click **New
    Application** and name it.
-2. Open **Bot**, turn off **Public Bot**, then click **Reset Token** and copy the token.
-3. Open **OAuth2**, tick `bot` and `applications.commands`, then open the link at the bottom and add
+2. Open **OAuth2**, tick `bot` and `applications.commands`, then open the link at the bottom and add
    the bot to your server. It doesn't need any permissions.
+3. Open **Bot**, click **Reset Token** and copy the token.
 4. Run this in Cloud Shell and paste the token when it asks:
 
 ```

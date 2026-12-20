@@ -47,11 +47,16 @@
       <ul id="posts"></ul>
 
       <form id="settings" class="sheet" hidden novalidate>
+        <h2>How your DMs start</h2>
+        <p>autodm puts one of these above each DM and goes down the list, so people don't all get the same one. Type <code>{name}</code> for their username or <code>{keyword}</code> for the word they commented.</p>
+        <ul id="greetings"></ul>
+        <p id="no-greetings" hidden>No greetings on the list, so DMs start with the post's own message.</p>
+        <button id="add-greetings" type="button">Add a greeting</button>
         <h2>Replies under comments</h2>
-        <p>Once someone's DM is sent, autodm picks one of these at random and posts it under their comment. If the DM doesn't go through, it doesn't reply.</p>
+        <p>A few minutes after someone's DM is sent, autodm picks one of these at random and posts it under their comment. If the DM doesn't go through, it doesn't reply.</p>
         <ul id="replies"></ul>
         <p id="no-replies" hidden>No replies on the list, so autodm only sends DMs.</p>
-        <button id="add-reply" type="button">Add a reply</button>
+        <button id="add-replies" type="button">Add a reply</button>
         <p class="error" role="alert"></p>
         <div class="actions">
           <button class="save primary" type="submit">Save</button>
@@ -199,7 +204,7 @@
             <input name="keywords" autocapitalize="none" placeholder="recipe, bread">
           </label>
           <label>DM <small class="count"></small>
-            <textarea name="message" rows="6" placeholder="here you go! ♡"></textarea>
+            <textarea name="message" rows="6" placeholder="your links"></textarea>
           </label>
         </div>
         <div class="preview" aria-label="Preview">

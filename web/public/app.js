@@ -4,6 +4,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const HOME = new URL(".", document.currentScript.src).pathname;
 let rules = [];
 let replies = [];
+let greetings = [];
 let sha = null;
 let busy = false;
 let view = "all";
@@ -88,9 +89,9 @@ async function load() {
     show(true);
     fillSetup();
     if (setup.hasToken) {
-      ({ rules, replies, sha } = await api("posts"));
+      ({ rules, replies, greetings, sha } = await api("posts"));
       render();
-      fillReplies();
+      fillSettings();
     }
     if (!setup.hasToken || (!rules.length && readProgress().done.length < STEPS.length)) showView("setup");
   } catch (error) {
@@ -103,7 +104,7 @@ async function save(changes, done, draftId) {
   if (busy) return;
   busy = true;
   try {
-    ({ rules, replies, sha } = await api("posts", "PUT", { ...changes, sha }));
+    ({ rules, replies, greetings, sha } = await api("posts", "PUT", { ...changes, sha }));
     if (draftId) removeDraft(draftId);
     if (changes.rules) render();
     toast(`${done} Your server picks it up within 5 minutes.`);
@@ -134,12 +135,21 @@ function showReply(bubble) {
   bubble.hidden = !replies.length;
 }
 
+// what the DM looks like with the first greeting on the list on top
+function withGreeting(message, keyword) {
+  if (!greetings.length) return message;
+  const greeting = greetings[0].replaceAll("{name}", "@theirname").replaceAll("{keyword}", keyword);
+  return message ? `${greeting}\n\n${message}` : greeting;
+}
+
 function preview(form) {
   const draft = read(form);
   $(".p-keyword", form).textContent = draft.keywords[0] || "your keyword";
   showReply($(".reply", form));
-  $(".p-message", form).textContent = draft.message || "Your DM shows up here.";
-  const left = 1000 - new TextEncoder().encode(draft.message).length;
+  $(".p-message", form).textContent = withGreeting(draft.message, draft.keywords[0] || "your keyword") || "Your DM shows up here.";
+  const size = (text) => new TextEncoder().encode(text).length;
+  const longest = Math.max(0, ...greetings.map((greeting) => size(`${greeting.replaceAll("{name}", "n".repeat(31))}\n\n`)));
+  const left = 1000 - longest - size(draft.message);
   $(".count", form).textContent = left < 0 ? `${-left} too long` : left < 200 ? `${left} left` : "";
 }
 
@@ -206,7 +216,8 @@ function card(rule, index, draftId) {
   form.addEventListener("input", () => preview(form));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (isNew && form.elements.message.value.trim() === GREETING.trim()) {
+    const typed = form.elements.message.value.trim();
+    if (isNew && (!typed || typed === GREETING.trim())) {
       error.textContent = "Add your links to the DM first.";
       return;
     }
@@ -279,42 +290,49 @@ function showView(name) {
   empty();
 }
 
-function countReplies() {
-  $("#no-replies").hidden = $("#replies").children.length > 0;
-}
+// the two lists in Settings work the same way
+const LISTS = [
+  { name: "greetings", label: "Greeting", limit: 200, get: () => greetings },
+  { name: "replies", label: "Reply", limit: 300, get: () => replies },
+].map((list) => ({ ...list, rows: $(`#${list.name}`), add: $(`#add-${list.name}`), none: $(`#no-${list.name}`) }));
 
-function replyRow(text) {
+const countRows = (list) => (list.none.hidden = list.rows.children.length > 0);
+
+function listRow(list, text) {
   const row = document.createElement("li");
   const input = document.createElement("input");
   const remove = document.createElement("button");
   input.value = text;
-  input.maxLength = 300;
-  input.setAttribute("aria-label", "Reply");
+  input.maxLength = list.limit;
+  input.setAttribute("aria-label", list.label);
   remove.type = "button";
   remove.textContent = "Remove";
-  remove.setAttribute("aria-label", `Remove ${text || "this reply"}`);
+  remove.setAttribute("aria-label", `Remove ${text || `this ${list.label.toLowerCase()}`}`);
   remove.addEventListener("click", () => {
     row.remove();
-    countReplies();
-    $("#add-reply").focus();
+    countRows(list);
+    list.add.focus();
   });
   row.append(input, remove);
   return row;
 }
 
-function fillReplies() {
-  $("#replies").replaceChildren(...replies.map(replyRow));
+function fillSettings() {
+  for (const list of LISTS) {
+    list.rows.replaceChildren(...list.get().map((text) => listRow(list, text)));
+    countRows(list);
+  }
   $("#settings .error").textContent = "";
-  countReplies();
 }
 
-$("#add-reply").addEventListener("click", () => {
-  const row = replyRow("");
-  $("#replies").append(row);
-  countReplies();
-  $("input", row).focus();
-});
-$("#settings .cancel").addEventListener("click", fillReplies);
+for (const list of LISTS)
+  list.add.addEventListener("click", () => {
+    const row = listRow(list, "");
+    list.rows.append(row);
+    countRows(list);
+    $("input", row).focus();
+  });
+$("#settings .cancel").addEventListener("click", fillSettings);
 $("#settings").addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = $("#settings .save");
@@ -322,9 +340,11 @@ $("#settings").addEventListener("submit", async (event) => {
   button.disabled = true;
   error.textContent = "";
   try {
-    await save({ replies: [...document.querySelectorAll("#replies input")].map((input) => input.value) }, "Saved.");
-    fillReplies();
-    document.querySelectorAll("#posts .reply").forEach(showReply);
+    const changes = Object.fromEntries(LISTS.map((list) =>
+      [list.name, [...list.rows.querySelectorAll("input")].map((input) => input.value)]));
+    await save(changes, "Saved.");
+    fillSettings();
+    document.querySelectorAll("#posts .editor").forEach(preview);
   } catch (failure) {
     error.textContent = failure.message;
   } finally {
@@ -496,7 +516,7 @@ for (const button of document.querySelectorAll("[data-view]"))
 $("#add").addEventListener("click", () => {
   const list = $("#posts");
   if (!$(".new", list)) {
-    const item = card({ message: GREETING }, -1);
+    const item = card({ message: greetings.length ? "" : GREETING }, -1);
     item.classList.add("new");
     list.prepend(item);
     empty();

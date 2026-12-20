@@ -508,13 +508,18 @@ def load_config():
     rules = config.get("rules")
     if not isinstance(rules, list) or not all(isinstance(x, dict) for x in rules):
         raise Stop('config.json needs a list called "rules".')
+    greetings = config.setdefault("dm_greetings", [])
+    if not isinstance(greetings, list) or not all(isinstance(x, str) and x.strip() for x in greetings):
+        raise Stop('"dm_greetings" needs to be a list of short texts, like ["Here you go!"]')
     for n, rule in enumerate(rules, 1):
         if not isinstance(rule.get("keywords"), list) or not any(rule["keywords"]):
             raise Stop(f'Rule {n} needs keywords, like "keywords": ["link"]')
         message = rule.get("message", "").strip()
         if not message:
             raise Stop(f"Rule {n} needs a message.")
-        if len(message.replace("{name}", "@" + "n" * 30).encode()) > 1000:
+        longest = max((len(fill_in(f"{greeting}\n\n{message}", "@" + "n" * 30, word).encode())
+                       for greeting in greetings or [""] for word in map(str, rule["keywords"])))
+        if longest > 1000:
             raise Stop(f"Rule {n}'s message is too long. Instagram allows 1000 bytes.")
         if rule.get("post") and not shortcode(rule["post"]):
             raise Stop(f"Rule {n}'s post should be a full Instagram post link.")
@@ -783,7 +788,7 @@ def check_once(db, config, send=True, limit=None):
                        key=lambda row: row[6])
     count, failures, planned = 0, 0, set()
     for comment_id, post_id, person, username, word, code, created in queue:
-        comment = {"id": comment_id, "username": username, "from": {"id": person}}
+        comment = {"id": comment_id, "username": username, "from": {"id": person}, "keyword": word}
         if created < time.time() - REPLY_WINDOW:
             if send:
                 set_status(db, comment_id, "expired")
@@ -834,7 +839,7 @@ def check_once(db, config, send=True, limit=None):
         if count >= BATCH:
             state["more"] = True
             break
-        if deliver(db, token, user_id, comment, post_id, rule["message"].strip()):
+        if deliver(db, token, user_id, comment, post_id, rule["message"].strip(), next_greeting(db, config)):
             count, failures = count + 1, 0
             log(f"Sent a DM to {name_of(comment)}")
             if created >= float(get_info(db, "started")) or get_info(db, "catch_up_replies") != "no":
@@ -915,10 +920,12 @@ def answer_missed(db, config, path):
     if not people:
         raise Stop("Nobody on the list needs a DM.")
     comment, post_id, code, _, rule = people[0]
-    print(f"{len(people)} people to DM. The first is {name_of(comment)} on post {code}:\n\n{rule['message']}\n")
+    comment["keyword"], greeting = rule["keywords"][0], next_greeting(db, config)
+    print(f"{len(people)} people to DM. The first is {name_of(comment)} on post {code}:\n\n"
+          f"{greeting}\n\n{rule['message']}\n")
     if input(f"DM {name_of(comment)} as a test? Type yes: ").strip().lower() != "yes":
         raise Stop("Nothing was sent.")
-    if not deliver(db, load_token(db), get_info(db, "user_id"), comment, post_id, rule["message"].strip()):
+    if not deliver(db, load_token(db), get_info(db, "user_id"), comment, post_id, rule["message"].strip(), greeting):
         set_status(db, comment["id"], "failed")
         raise Stop("Instagram refused the test, so nobody else was DMed.")
     print("Instagram accepted the DM.")
@@ -961,12 +968,13 @@ def send_to(db, config, text):
                    "but need exactly 1. Nothing was sent.")
     post, comment, rule = matches[0]
     when = datetime.fromtimestamp(comment_time(comment)).strftime("%b %d %H:%M")
-    print(f'Comment: "{comment["text"]}" ({when}, post {post["code"]})\n\n{rule["message"]}\n')
+    comment["keyword"], greeting = find_match(rules, comment["text"], post["code"])[1], next_greeting(db, config)
+    print(f'Comment: "{comment["text"]}" ({when}, post {post["code"]})\n\n{greeting}\n\n{rule["message"]}\n')
     if already_messaged(db, post["id"], comment, rule["message"]):
         print(f"Note: {name_of(comment)} already got this DM.")
     if input("Send this DM? Type yes: ").strip().lower() != "yes":
         raise Stop("Nothing was sent.")
-    if not deliver(db, token, user_id, comment, post["id"], rule["message"].strip()):
+    if not deliver(db, token, user_id, comment, post["id"], rule["message"].strip(), greeting):
         return False
     print("Instagram accepted the DM.")
     reply_publicly(db, config, token, comment)
@@ -1152,10 +1160,24 @@ def find_page(db, token, user_id):
     return page
 
 
+def next_greeting(db, config):
+    """The next line from "dm_greetings", going down the list and then starting over."""
+    greetings = config.get("dm_greetings") or []
+    if not greetings:
+        return ""
+    turn = int(get_info(db, "greeting_turn") or 0) % len(greetings)
+    set_info(db, "greeting_turn", turn + 1)
+    return greetings[turn].strip()
+
+
+def fill_in(text, name, keyword):
+    return text.replace("{name}", name).replace("{keyword}", keyword)
+
+
 def send_dm(db, token, user_id, comment, message):
     """Send through the Page if there is one. If Meta won't allow that, use the direct way."""
     name = f"@{username_of(comment)}" if username_of(comment) else "there"
-    message = message.replace("{name}", name)
+    message = fill_in(message, name, comment.get("keyword") or "your comment")
     body = {"recipient": {"comment_id": comment["id"]}, "message": {"text": message}}
     page, began = find_page(db, token, user_id), time.time()
     if page:
@@ -1183,13 +1205,15 @@ def send_dm(db, token, user_id, comment, message):
         set_info(db, "dm_route", "direct")
 
 
-def deliver(db, token, user_id, comment, post_id, message):
+def deliver(db, token, user_id, comment, post_id, message, greeting=""):
+    """Send one DM. Only the message is remembered, so a different greeting on top doesn't
+    make it count as a new one."""
     if blocked_until(db):
         raise Stop("Meta blocked this account for a while, because it looked like spam. Try again in "
                    f"{(blocked_until(db) - time.time()) / 3600:.1f} hours.")
     began = time.time()
     try:
-        send_dm(db, token, user_id, comment, message)
+        send_dm(db, token, user_id, comment, f"{greeting}\n\n{message}" if greeting else message)
     except (ApiError, NoPermission) as e:
         if getattr(e, "code", None) == SPAM_BLOCK:
             note_block(db)

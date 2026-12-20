@@ -1,8 +1,10 @@
 const { send, setupProblem, loggedIn, fromThisSite } = require("../lib/session");
-const { cleanRules, cleanReplies, RuleError } = require("../lib/rules");
+const { cleanRules, cleanReplies, cleanGreetings, checkFit, RuleError } = require("../lib/rules");
 const { load, save, GitHubError } = require("../lib/github");
 
-const shown = (config) => ({ rules: config.rules || [], replies: config.public_replies || [] });
+const shown = (config) => ({
+  rules: config.rules || [], replies: config.public_replies || [], greetings: config.dm_greetings || [],
+});
 
 module.exports = async (req, res) => {
   if (!["GET", "PUT"].includes(req.method)) return send(res, 405, { error: "Not allowed." });
@@ -20,6 +22,8 @@ module.exports = async (req, res) => {
     const next = { ...config };
     if (req.body.rules !== undefined) next.rules = cleanRules(req.body.rules);
     if (req.body.replies !== undefined) next.public_replies = cleanReplies(req.body.replies);
+    if (req.body.greetings !== undefined) next.dm_greetings = cleanGreetings(req.body.greetings, next.rules || []);
+    else if (req.body.rules !== undefined) checkFit(next.rules, next.dm_greetings || []);
     const newSha = await save(next, sha);
     return send(res, 200, { ...shown(next), sha: newSha });
   } catch (error) {
