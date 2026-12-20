@@ -33,7 +33,8 @@ def is_running():
 def status_text(running=None):
     db = sqlite3.connect(f"file:{autodm.DB_FILE}?mode=ro", uri=True, timeout=10)
     try:
-        status = autodm.status_now(db)
+        status, resting = autodm.status_now(db), autodm.resting_until(db)
+        done = 0 if status["state"] == "settings" else autodm.caught_up_at(db, autodm.load_config())
     finally:
         db.close()
     state = "🔴 Not running" if running is False else {
@@ -42,8 +43,12 @@ def status_text(running=None):
         "quiet": "🌙 Quiet hours. DMs go out after",
         "running": "🟢 Running"}[status["state"]]
     lines = [f"**{state}**",
-             f"Waiting for a DM: **{status['waiting']}**",
-             f"Sent: **{status['hour']}** in the last hour, **{status['day']}** in the last 24 hours"]
+             f"Waiting for a DM: **{status['waiting']}**"]
+    if done and running is not False:
+        lines.append(f"Caught up: **<t:{done}:R>**, around <t:{done}:f>, if nobody else comments")
+    if resting and status["state"] == "running":
+        lines.append(f"Instagram asked for a break. Carries on <t:{int(resting)}:R>")
+    lines.append(f"Sent: **{status['hour']}** in the last hour, **{status['day']}** in the last 24 hours")
     if status["pace"]:
         lines.append(f"Speed limit for now: {status['pace']} an hour")
     if status["replies"]:

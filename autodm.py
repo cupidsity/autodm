@@ -36,6 +36,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zoneinfo
+from collections import deque
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,11 +44,27 @@ VERSION = "v26.0"
 DAY = 86400
 REPLY_WINDOW = 7 * DAY - 600  # Meta allows 7 days; stop 10 minutes early
 META_MAX = 750  # DMs to commenters per hour that Meta's docs allow (December 2026)
+SAFE_MAX = 675  # 90% of that, so a small miscount can't go over
 BATCH = 50  # DMs per pass, so new settings are picked up during a busy spell
 FULL_LOOK = 12 * 3600  # how often to reread a whole week even when Meta's limit runs low
-# Meta says these can't work (a deleted comment, or someone who blocks DMs), so try
-# only twice. Any other error is retried until the 7 days run out.
-HOPELESS = {2534025, 2534022, 2534014}
+# How many tries these get, because Meta says they can't work. Anything else gets MAX_TRIES.
+TRIES = {
+    2534025: 1,  # the comment was deleted, is over 7 days old, or was on a Live that ended
+    2534022: 2,  # the person can't get this DM
+    2534014: 2,  # the person can't be found
+    1545133: 2,  # refused for this one person, even though Meta calls it "temporarily unavailable"
+}
+NOT_FOR_THEM = 1545133  # trying this again soon doesn't help, so the second try is a day later
+MAX_TRIES = 20  # about 4 days, because the wait between tries grows to 6 hours
+# why Meta says a token stopped working
+TOKEN_REASONS = {
+    458: "The app was removed from the account.",
+    459: "Meta wants the account owner to log in and confirm it's them.",
+    460: "The password was changed, or Meta logged the account out to be safe.",
+    463: "The token expired.",
+    464: "Meta wants the account owner to log in and confirm it's them.",
+    467: "The token was turned off.",
+}
 # These let autodm send through the Facebook Page linked to the Instagram account
 PAGE_PERMISSIONS = ["pages_show_list", "pages_read_engagement", "pages_messaging",
                     "business_management"]
@@ -91,6 +108,10 @@ class Stop(Exception):
     """A problem the user has to fix before the script can continue."""
 
 
+class BadToken(Stop):
+    """The token stopped working, so nothing can be read or sent with it."""
+
+
 class NoPermission(Stop):
     """Instagram refused for lack of permission. Sometimes it's only one person."""
 
@@ -105,6 +126,21 @@ class ApiError(Exception):
         return f"{str(self).splitlines()[0]} ({self.code}/{self.subcode}, trace ID {self.trace})"
 
     @property
+    def about_person(self):
+        """True when only this person or comment is the problem, not the account."""
+        return str(self.subcode or "").startswith("2534") or self.subcode == NOT_FOR_THEM
+
+    @property
+    def temporary(self):
+        """Meta had a problem of its own. The DM may have gone out anyway."""
+        return not self.about_person and (self.code in (1, 2) or (self.status or 0) >= 500)
+
+    @property
+    def app_wide(self):
+        """Limits that count every kind of request, so everything has to wait."""
+        return self.status == 429 or self.code in (4, 17, 32, 341, 613)
+
+    @property
     def blocked(self):
         """True when Meta has stopped the whole account for a while, not just this one DM."""
         return (self.code == SPAM_BLOCK or self.no_links
@@ -117,7 +153,10 @@ class ApiError(Exception):
 
     @property
     def rate_limited(self):
-        """Also goes by the wording, in case Meta changes its error numbers."""
+        """Meta often sends these as a plain 400, so go by its error numbers. The wording is only
+        a backup for new numbers, because it can be in another language."""
+        if self.about_person:
+            return False
         return (self.status == 429 or self.code in (4, 9, 17, 32, 341, 368, 613)
                 or 80000 <= (self.code or 0) < 80100
                 or re.search(r"rate limit|too many|limit reached|temporarily blocked",
@@ -205,14 +244,17 @@ def call(method, path, token, params=None, body=None, versioned=True):
         raise ApiError(f"Connection problem: {getattr(e, 'reason', e)}") from None
     if error.code == 190:
         detail = str(error).replace(token, "[token]")
-        raise Stop("Instagram says your access token is invalid or expired. Generate a "
+        reason = TOKEN_REASONS.get(error.subcode)
+        raise BadToken("Instagram says your access token is invalid or expired. "
+                   + (f"{reason} " if reason else "") + "Generate a "
                    "new one, then run: python3 autodm.py setup\n"
                    f"Instagram's exact words: {detail}")
     if error.subcode == 2534041 or "disabled access" in str(error).lower():
         raise Stop("Instagram is blocking message access. In the Instagram app, go to "
                    "Settings > Messages and story replies, find 'Connected tools', and turn "
                    "on 'Allow access to messages'. Wait a minute, then try again.")
-    if not error.rate_limited and not error.blocked and (error.code == 10 or (error.code and 200 <= error.code <= 299)):
+    if not error.rate_limited and not error.blocked and not error.about_person and (
+            error.code == 10 or (error.code and 200 <= error.code <= 299)):
         raise NoPermission(f"Your app is missing a permission. Instagram said: {error}\n{WAIT_HELP}")
     raise error
 
@@ -315,6 +357,8 @@ def open_db():
     for column in ("username", "message"):  # added later, so older files need them
         if column not in have:
             db.execute(f"ALTER TABLE comments ADD COLUMN {column} TEXT DEFAULT ''")
+    if "greeting" not in have:  # so a second try sends the same words as the first
+        db.execute("ALTER TABLE comments ADD COLUMN greeting TEXT")
     if "keyword" not in have:
         # The waiting list. The comment's own text is never saved, only the keyword.
         for column in ("keyword TEXT DEFAULT ''", "code TEXT DEFAULT ''",
@@ -514,7 +558,7 @@ def set_up_alerts(db):
 
 def status_now(db):
     """How autodm is doing, in numbers. Discord and the dashboard both show this."""
-    now, most = time.time(), META_MAX
+    now, most = time.time(), SAFE_MAX
     try:
         config = load_config()
         state = "quiet" if is_quiet(config) else "running"
@@ -541,6 +585,33 @@ def status_now(db):
         "failed": db.execute("SELECT COUNT(*) FROM comments WHERE status='failed' AND time>?",
                              (now - 7 * DAY,)).fetchone()[0],
     }
+
+
+def caught_up_at(db, config):
+    """When everyone waiting now should have their DM, going by the limits autodm follows, or 0
+    if nobody is waiting. It only reads the history, so Discord can use it too."""
+    people = waiting(db)
+    if not people:
+        return 0
+    now = time.time()
+    start_at = config.get("start_sending_at")
+    when = max(now, blocked_until(db), resting_until(db),
+               datetime.fromisoformat(start_at).timestamp() if start_at else 0)
+    recent = deque(row[0] for row in db.execute(
+        "SELECT time FROM comments WHERE status='sent' AND time>? ORDER BY time", (now - 3600,)))
+    route = "page" if get_info(db, "dm_route") == "page" else "learned"
+    for _ in range(min(people, 20000)):
+        while in_quiet_hours(config, when):
+            when += 300
+        while recent and recent[0] <= when - 3600:
+            recent.popleft()
+        most = max(1, most_per_hour(db, config, route, when))
+        if len(recent) >= most:
+            when = recent[len(recent) - most] + 3600
+        recent.append(when)
+        # the average random wait, plus the few seconds each DM takes
+        when += 1.125 * usual_gap(slow_start(db, when), config) + 5
+    return int(when)
 
 
 def post_status(address, key, status):
@@ -801,6 +872,12 @@ def blocked_until(db):
     return until if until > time.time() else 0
 
 
+def resting_until(db):
+    """When to carry on after Instagram asked us to slow down, or 0. Saved for the same reason."""
+    until = float(get_info(db, "resting_until") or 0)
+    return until if until > time.time() else 0
+
+
 def note_block(db, links=False):
     """Stop all DMs and replies for 12 hours. Trying again sooner can make a spam block longer."""
     if blocked_until(db):
@@ -816,12 +893,12 @@ def note_block(db, links=False):
     set_info(db, "tell_when_back", "yes")
 
 
-def slow_start(db):
+def slow_start(db, when=None):
     """DMs per hour after a spam block: 20 on the first day, then half as many again each day."""
     ended = float(get_info(db, "blocked_until") or 0)
     if not ended:
         return META_MAX
-    days = max(0, int((time.time() - ended) / DAY))
+    days = max(0, int(((when or time.time()) - ended) / DAY))
     return min(META_MAX, int(20 * 1.5 ** min(days, 20)))
 
 
@@ -831,20 +908,25 @@ def is_quiet(config):
     start_at = config.get("start_sending_at")
     if start_at and time.time() < datetime.fromisoformat(start_at).timestamp():
         return True
+    return in_quiet_hours(config, time.time())
+
+
+def in_quiet_hours(config, when):
     if not config.get("quiet_hours"):
         return False
     start, end = config["quiet_hours"]
-    hour = datetime.now(zoneinfo.ZoneInfo(config.get("time_zone", "UTC"))).hour
+    hour = datetime.fromtimestamp(when, zoneinfo.ZoneInfo(config.get("time_zone", "UTC"))).hour
     return start <= hour < end if start <= end else hour >= start or hour < end
 
 
 def seconds_between(db, config):
     """A random wait before the next DM, so they don't go out in a burst. After a spam block it's
     45 to 90 seconds."""
-    pace = slow_start(db)
-    usual = max(min(60, 3600 / pace) if pace < META_MAX else 0,
-                float(config.get("seconds_between_dms", 2)))
-    return random.uniform(0.75, 1.5) * usual
+    return random.uniform(0.75, 1.5) * usual_gap(slow_start(db), config)
+
+
+def usual_gap(pace, config):
+    return max(min(60, 3600 / pace) if pace < META_MAX else 0, float(config.get("seconds_between_dms", 2)))
 
 
 def limit_name(db):
@@ -856,12 +938,15 @@ def limit_name(db):
 
 def allowed_per_hour(db, config):
     """Your own limit, or less for a while if Instagram said that was too many."""
-    most = min(int(config.get("max_dms_per_hour", META_MAX)), slow_start(db))
-    route = limit_name(db)
-    learned, when = get_info(db, f"{route}_limit"), get_info(db, f"{route}_at")
+    return most_per_hour(db, config, limit_name(db), time.time())
+
+
+def most_per_hour(db, config, route, when):
+    most = min(int(config.get("max_dms_per_hour", SAFE_MAX)), slow_start(db, when), SAFE_MAX)
+    learned, learned_at = get_info(db, f"{route}_limit"), get_info(db, f"{route}_at")
     if not learned:
         return most
-    hours = (time.time() - float(when)) / 3600
+    hours = (when - float(learned_at)) / 3600
     return int(min(most, float(learned) * 1.25 ** max(0, min(hours, 100))))
 
 
@@ -875,7 +960,7 @@ def check_once(db, config, send=True, limit=None):
     try:
         found = look_for_comments(db, token, config, save=send)
     except ApiError as e:  # DMs have a separate limit, so keep sending those
-        if not send or not waiting(db):
+        if not send or not waiting(db) or e.app_wide:
             raise
         slowed = e
     queue = db.execute("""SELECT id, post, person, username, keyword, code, created
@@ -931,7 +1016,7 @@ def check_once(db, config, send=True, limit=None):
         if count >= BATCH:
             state["more"] = True
             break
-        if deliver(db, token, user_id, comment, post_id, rule["message"].strip(), next_greeting(db, config)):
+        if deliver(db, token, user_id, comment, post_id, rule["message"].strip(), greeting_for(db, config, comment_id)):
             count, failures = count + 1, 0
             log(f"Sent a DM to {name_of(comment)}")
             if created >= float(get_info(db, "started")) or get_info(db, "catch_up_replies") != "no":
@@ -1262,6 +1347,18 @@ def next_greeting(db, config):
     return greetings[turn].strip()
 
 
+def greeting_for(db, config, comment_id):
+    """The greeting this person got on the first try, or a new one. If a try times out, the DM may
+    have arrived anyway, so a second try has to send the same words."""
+    row = db.execute("SELECT greeting FROM comments WHERE id=?", (comment_id,)).fetchone()
+    if row and row[0] is not None:
+        return row[0]
+    greeting = next_greeting(db, config)
+    with db:
+        db.execute("UPDATE comments SET greeting=? WHERE id=?", (greeting, comment_id))
+    return greeting
+
+
 def fill_in(text, name, keyword):
     return text.replace("{name}", name).replace("{keyword}", keyword)
 
@@ -1274,11 +1371,19 @@ def send_dm(db, token, user_id, comment, message):
     page, began = find_page(db, token, user_id), time.time()
     if page:
         try:
-            call("POST", f"{page['id']}/messages", page["token"], body=body)
+            try:
+                call("POST", f"{page['id']}/messages", page["token"], body=body)
+            except BadToken:  # the Page has its own token, so get a new one
+                page_cache["token"] = None
+                page = find_page(db, token, user_id)
+                if not page:
+                    raise
+                call("POST", f"{page['id']}/messages", page["token"], body=body)
         except (ApiError, NoPermission) as e:
-            about_person = str(getattr(e, "subcode", None) or "").startswith("2534")
-            if getattr(e, "rate_limited", False) or getattr(e, "blocked", False) or about_person or (
-                    isinstance(e, ApiError) and e.code is None):
+            # the direct way is only for when the Page isn't allowed to send. after anything else the
+            # DM may have gone out already, or would be refused the same way
+            if isinstance(e, ApiError) and (e.rate_limited or e.blocked or e.about_person
+                                            or e.temporary or e.code is None):
                 raise
             alert(db, "page", "**Meta refused your Facebook Page.** DMs are going out the slower way for now.")
             log("Couldn't send through your Facebook Page, so using the direct way for the next "
@@ -1327,13 +1432,13 @@ def deliver(db, token, user_id, comment, post_id, message, greeting=""):
         if subcode == 2534023:  # it went out earlier, but the answer got lost
             record(db, comment, post_id, "sent", message)
             return True
-        tries = attempts(db, comment["id"]) + 1
-        hopeless = subcode in HOPELESS and tries >= 2
+        tries, known = attempts(db, comment["id"]) + 1, getattr(e, "code", None) is not None
+        hopeless = tries >= TRIES.get(subcode, MAX_TRIES) and known  # no connection isn't their fault
         record(db, comment, post_id, "failed" if hopeless else "retry")
-        wait = min(6 * 3600, 300 * 2 ** min(tries - 1, 10))
+        wait = DAY if subcode == NOT_FOR_THEM else min(6 * 3600, 300 * 2 ** min(tries - 1, 10))
         if not hopeless:
             set_status(db, comment["id"], "retry", time.time() + wait)
-        reason = str(e).split("\n")[0]
+        reason = str(e).split("\n")[0] + (f" ({e.code}/{subcode})" if known else "")
         log(f"DM to {name_of(comment)} failed, " + ("giving up" if hopeless else
             f"trying again in {wait // 60} minutes") + f": {reason}")
         return False
@@ -1373,12 +1478,19 @@ def send_due_replies(db, config, token):
         with db:  # removed first, so a crash can't post the same reply twice
             db.execute("DELETE FROM replies WHERE id=?", (comment_id,))
         if due > time.time() - 2 * DAY:
-            reply_publicly(db, config, token, {"id": comment_id, "username": username})
+            problem = reply_publicly(db, config, token, {"id": comment_id, "username": username})
+            if isinstance(problem, ApiError) and problem.rate_limited and not problem.blocked:
+                with db:  # everything waits now, and this reply goes out later
+                    db.execute("INSERT OR REPLACE INTO replies VALUES (?,?,?)",
+                               (comment_id, username, time.time() + 3600))
+                raise problem
+            if isinstance(problem, BadToken):
+                raise problem
 
 
 def reply_publicly(db, config, token, comment):
     """Post one of the short replies under the comment, but only if the DM went out.
-    A problem here is only reported, because the DM is what matters."""
+    A problem here is only reported and returned, because the DM is what matters."""
     if status_of(db, comment["id"]) != "sent":
         return
     if not config["public_replies"] or percent_used("public replies", "checking comments") >= SLOW_DOWN:
@@ -1391,6 +1503,7 @@ def reply_publicly(db, config, token, comment):
         log(f"The DM was sent, but the public reply failed: {e}")
         if getattr(e, "blocked", False):
             note_block(db)
+        return e
 
 
 def setup(db):
@@ -1472,6 +1585,9 @@ def run(db):
             time.sleep(pause)
             continue
         pause = int(config.get("check_every_seconds", 180))
+        if resting_until(db):  # a restart can't cut the wait short
+            time.sleep(min(60, max(1, resting_until(db) - time.time())))
+            continue
         try:
             check_once(db, config)
             strikes = misses = 0
@@ -1490,14 +1606,15 @@ def run(db):
             elif e.rate_limited:
                 # 15 minutes, then 30, 60 and 120 if it keeps happening
                 strikes = min(strikes + 1, 4)
-                pause = max(900 * 2 ** (strikes - 1), min(usage["wait"], 240) * 60)
+                # plus a bit extra at random, so it isn't always on the same minute
+                pause = max(900 * 2 ** (strikes - 1), min(usage["wait"], 240) * 60) * random.uniform(1, 1.2)
+                set_info(db, "resting_until", time.time() + pause)
                 log(f"Instagram asked us to slow down. Waiting {pause / 60:.0f} minutes. "
                     f"{waiting(db)} people are on the waiting list. "
                     f"Meta's exact words: {e.details()}")
                 if strikes == 3:
                     alert(db, "limit", "**DMs are slow.** Meta keeps asking autodm to wait. "
                           f"{waiting(db)} people are waiting.")
-                time.sleep(pause)
                 continue
             else:
                 log(f"Will try again shortly: {e}")
