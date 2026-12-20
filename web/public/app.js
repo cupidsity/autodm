@@ -288,6 +288,21 @@ $("#view-title").textContent = hello();
 // until setup is finished, it's the only thing there is
 const locked = () => !setup.hasToken || setupDone === false;
 
+// slides the pill in the nav bar to the open tab
+function movePill() {
+  const nav = $("nav");
+  const tab = nav.querySelector("[aria-current]");
+  if (!tab || !tab.offsetWidth) return nav.removeAttribute("data-open");
+  for (const [name, size] of [["left", tab.offsetLeft], ["top", tab.offsetTop], ["width", tab.offsetWidth], ["height", tab.offsetHeight]]) {
+    nav.style.setProperty(`--tab-${name}`, `${size}px`);
+  }
+  // when no tab was open, put it in place first so it fades in there
+  if (!nav.hasAttribute("data-open")) nav.getBoundingClientRect();
+  nav.setAttribute("data-open", "");
+}
+const pillWatcher = new ResizeObserver(movePill);
+for (const item of [$("nav"), ...$("nav").children]) pillWatcher.observe(item);
+
 function showView(name) {
   if (locked()) name = "setup";
   view = name;
@@ -305,6 +320,7 @@ function showView(name) {
     if (button.dataset.view === name) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
   }
+  movePill();
   empty();
 }
 
