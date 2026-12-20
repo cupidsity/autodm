@@ -5,6 +5,7 @@ const HOME = new URL(".", document.currentScript.src).pathname;
 let rules = [];
 let replies = [];
 let greetings = [];
+let setupDone = true;
 let sha = null;
 let busy = false;
 let view = "all";
@@ -90,12 +91,12 @@ async function load() {
     show(true);
     fillSetup();
     if (setup.hasToken) {
-      ({ rules, replies, greetings, sha } = await api("posts"));
+      ({ rules, replies, greetings, setupDone, sha } = await api("posts"));
       render();
       fillSettings();
-      checkStatus();
+      await checkStatus();
     }
-    if (!setup.hasToken || (!rules.length && readProgress().done.length < STEPS.length)) showView("setup");
+    showView(locked() ? "setup" : "all");
   } catch (error) {
     if (error.status === 401) show(false);
     else problem(error.message);
@@ -106,10 +107,11 @@ async function save(changes, done, draftId) {
   if (busy) return;
   busy = true;
   try {
-    ({ rules, replies, greetings, sha } = await api("posts", "PUT", { ...changes, sha }));
+    ({ rules, replies, greetings, setupDone, sha } = await api("posts", "PUT", { ...changes, sha }));
     if (draftId) removeDraft(draftId);
     if (changes.rules) render();
-    toast(`${done} Your server picks it up within 5 minutes.`);
+    if (changes.rules && view === "setup" && STEPS[step]) say("");
+    toast(changes.setupDone ? done : `${done} Your server picks it up within 5 minutes.`);
   } catch (error) {
     if (error.status === 401) show(false);
     throw error;
@@ -272,7 +274,7 @@ const OTHER_PAGES = ["settings", "setup"];
 
 function empty() {
   const items = [...$("#posts").children];
-  for (const item of items) item.hidden = ![view, "new"].includes(item.dataset.state) && view !== "all";
+  for (const item of items) item.hidden = ![view, "new"].includes(item.dataset.state) && !["all", "setup"].includes(view);
   $("#empty").hidden = OTHER_PAGES.includes(view) || items.some((item) => !item.hidden);
   $("#empty").textContent = VIEWS[view][1];
 }
@@ -283,16 +285,22 @@ function hello() {
 }
 $("#view-title").textContent = hello();
 
+// until setup is finished, it's the only thing there is
+const locked = () => !setup.hasToken || setupDone === false;
+
 function showView(name) {
+  if (locked()) name = "setup";
   view = name;
-  $("#view-title").textContent = name === "all" ? hello() : VIEWS[name][0];
+  $("nav").hidden = $(".tools [data-view=settings]").hidden = locked();
+  $("#view-title").textContent = locked() ? "Let's set up autodm" : name === "all" ? hello() : VIEWS[name][0];
   $("#setup").hidden = name !== "setup";
   $("#settings").hidden = name !== "settings";
-  $("#themes").hidden = name !== "settings";
+  $("#themes").hidden = $("#redo").hidden = name !== "settings";
   $("#posts").hidden = OTHER_PAGES.includes(name);
   showOverview();
   $("#add").hidden = !setup.hasToken || OTHER_PAGES.includes(name);
   if (name === "setup") showStep(nextStep());
+  else $("#empty").after($("#posts"));
   for (const button of document.querySelectorAll("[data-view]")) {
     if (button.dataset.view === name) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
@@ -407,6 +415,11 @@ const clock = (seconds) => {
 const dashboardLogin = () => `${location.origin}${HOME.replace(/\/$/, "")} ${setup.statusKey}`;
 
 function showStatus({ status }) {
+  if (status && locked()) { // a connected server means everything before the last step is done
+    const progress = readProgress();
+    progress.done = [...new Set([...progress.done, ...STEPS.slice(0, -1).keys()])];
+    saveProgress(progress);
+  }
   if (!status && !rules.length) return; // still setting up, and that connects it
   showWeek(status);
   showPace(status);
@@ -463,7 +476,7 @@ function listRow(list, text) {
   input.maxLength = list.limit;
   input.setAttribute("aria-label", list.label);
   remove.type = "button";
-  remove.textContent = "Remove";
+  remove.innerHTML = '<span class="long">Remove</span><svg class="short" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>';
   remove.setAttribute("aria-label", `Remove ${text || `this ${list.label.toLowerCase()}`}`);
   remove.addEventListener("click", () => {
     row.remove();
@@ -544,6 +557,10 @@ function showStep(index) {
   step = index;
   const { done, ticked } = readProgress();
   const finished = index >= STEPS.length;
+  // the last step is adding a post, so the posts go right under it
+  const withPosts = view === "setup" && index === STEPS.length - 1;
+  (withPosts ? $("#setup") : $("#empty")).after($("#posts"));
+  $("#posts").hidden = !withPosts;
   STEPS.forEach((item, position) => { item.hidden = position !== index; });
   $("#setup-finished").hidden = !finished;
   $("#setup-count").textContent = finished ? "" : `Step ${index + 1} of ${STEPS.length}`;
@@ -573,6 +590,19 @@ function finishStep() {
   saveProgress(progress);
   showStep(step + 1);
   scrollTo({ top: 0 });
+  if (step >= STEPS.length && locked()) completeSetup();
+}
+
+async function completeSetup() {
+  try {
+    await save({ setupDone: true }, "You're all set up.");
+    problem("");
+    await checkStatus();
+    return true;
+  } catch (failure) {
+    problem(failure.message);
+    return false;
+  }
 }
 
 async function checkStep() {
@@ -581,10 +611,6 @@ async function checkStep() {
   const boxes = [...current.querySelectorAll("[type=checkbox]")];
   if (boxes.some((box) => !box.checked)) return say("Tick each part once you've done it.");
   if (!check) return finishStep();
-  if (check === "post") {
-    if (!rules.some((rule) => !rule.paused)) return say("There's no post turned on yet. Add one first.");
-    return finishStep();
-  }
   const answer = $(".answer input", current);
   if (answer && !answer.value.trim()) return say(answer.name === "token" ? "Paste your token so it can be checked." : "Type in the code first.");
   const button = $(".next", current);
@@ -620,7 +646,14 @@ for (const item of STEPS) {
     saveProgress(progress);
   });
 }
-$("#setup-close").addEventListener("click", () => showView("all"));
+$("#setup-close").addEventListener("click", async () => {
+  if (!locked() || (await completeSetup())) showView("all");
+});
+$("#redo-setup").addEventListener("click", () => {
+  saveProgress({ done: [], ticked: {} });
+  showView("setup");
+  scrollTo({ top: 0 });
+});
 
 function fillSetup() {
   const token = new URLSearchParams({
@@ -683,7 +716,6 @@ $("#add").addEventListener("click", () => {
 
 $("#first-post").addEventListener("click", () => {
   if (!setup.hasToken) return say("Finish the first step, so your dashboard can save posts.");
-  showView("all");
   $("#add").click();
 });
 

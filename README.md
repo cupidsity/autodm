@@ -329,7 +329,7 @@ You'll get a test message right away. If the server itself is off, it can't send
 ### See how it's doing on your dashboard
 
 **All posts** shows whether autodm is running, how many people are waiting, and how many DMs went out.
-The server command on the dashboard's Set up page connects it. If your server was set up another way,
+The server command in the dashboard's setup connects it (**Settings > Redo setup**). If your server was set up another way,
 the dashboard shows a command to run once. If your server stops answering, it says so after 15 minutes.
 
 ### Check on it with /status

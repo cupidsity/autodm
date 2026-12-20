@@ -4,6 +4,7 @@ const { load, save, GitHubError } = require("../lib/github");
 
 const shown = (config) => ({
   rules: config.rules || [], replies: config.public_replies || [], greetings: config.dm_greetings || [],
+  setupDone: config.setup_done !== false, // a new copy starts with false. older ones don't have it
 });
 
 module.exports = async (req, res) => {
@@ -24,6 +25,7 @@ module.exports = async (req, res) => {
     if (req.body.replies !== undefined) next.public_replies = cleanReplies(req.body.replies);
     if (req.body.greetings !== undefined) next.dm_greetings = cleanGreetings(req.body.greetings, next.rules || []);
     else if (req.body.rules !== undefined) checkFit(next.rules, next.dm_greetings || []);
+    if (req.body.setupDone === true) next.setup_done = true;
     const newSha = await save(next, sha);
     return send(res, 200, { ...shown(next), sha: newSha });
   } catch (error) {

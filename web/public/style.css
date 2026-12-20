@@ -139,6 +139,9 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+.short { display: none; }
+html { -webkit-text-size-adjust: 100%; }
+button, a, label { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 
 body {
   display: flow-root;
@@ -199,7 +202,7 @@ nav button:hover { background: var(--hover); }
 nav [aria-current], nav [aria-current]:hover, .tools [aria-current], .tools [aria-current]:hover { background: var(--pill); box-shadow: 0 4px 14px rgb(0 0 0 / .08); color: var(--on-pill); font-weight: 550; }
 .count-badge { color: var(--soft-ink); font-size: 13px; font-variant-numeric: tabular-nums; }
 [aria-current] .count-badge { color: inherit; }
-.tools { display: flex; justify-content: flex-end; gap: 8px; }
+.tools { grid-column: -2 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 .tools button { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; border: 1px solid var(--edge); border-radius: 50%; background: var(--card); }
 .tools button:hover { background: var(--hover); }
 .tools svg { width: 20px; height: 20px; }
@@ -348,7 +351,7 @@ textarea { resize: vertical; }
 .error:empty { display: none; }
 #problem { max-width: 1080px; margin: 16px auto 0; }
 
-#settings, #themes { max-width: 760px; margin: 18px auto 0; padding: 26px; }
+#settings, #themes, #redo { max-width: 760px; margin: 18px auto 0; padding: 26px; }
 #themes { min-width: 0; }
 #themes legend { float: left; width: 100%; padding: 0; font-size: 17px; font-weight: 600; }
 #themes .soft { clear: both; padding-top: 6px; }
@@ -371,6 +374,8 @@ textarea { resize: vertical; }
 #settings .error { margin-top: 14px; }
 #settings .actions { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
 
+#redo button { margin-top: 16px; }
+#setup + #posts { max-width: 720px; margin: 16px auto 0; }
 #setup { max-width: 720px; margin: 18px auto 0; }
 #setup-count { color: var(--soft-ink); }
 #progress { display: flex; gap: 6px; margin: 8px 0 18px; padding: 0; list-style: none; }
@@ -381,6 +386,7 @@ textarea { resize: vertical; }
 #progress button[aria-current]::before { background: var(--accent); }
 #progress button:disabled { opacity: 1; cursor: default; }
 #setup .sheet { padding: 26px; }
+#setup p:has(#first-post) { margin-bottom: 16px; }
 #setup h2 { margin-bottom: 18px; font-size: 21px; letter-spacing: -.01em; }
 .tick { display: flex; align-items: flex-start; gap: 13px; padding: 13px 0; border-top: 1px solid var(--line); font-weight: 400; cursor: pointer; }
 .tick span { flex: 1; min-width: 0; }
@@ -443,14 +449,80 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--comment); font: 1
   .editor { grid-template-columns: minmax(0, 1fr); padding-inline: 18px; }
   .preview { position: static; }
 }
+/* phones */
 @media (max-width: 640px) {
-  #overview { display: flex; flex-direction: column; gap: 12px; }
+  .short { display: revert; }
+  .long { display: none; }
+  button { min-height: 44px; }
+  .logo { width: 29px; height: 29px; }
+  /* the tabs stay at the top while you scroll */
+  #shell.inside { display: flex; flex-direction: column; }
+  #header { display: contents; }
+  #header .brand { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 16px; height: 44px; }
+  .tools { order: 1; padding: max(12px, env(safe-area-inset-top)) 14px 10px; }
+  main { order: 3; }
+  nav { order: 2; position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 2; margin: 0 14px; padding: 4px; background: color-mix(in srgb, var(--solid) 88%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+  nav button { gap: 5px; padding-inline: 6px; font-size: 14px; }
+  main { padding: 14px 14px calc(84px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 21px; }
+  .sheet { padding: 17px 18px; border-radius: 22px; }
+  .post { border-radius: 22px; }
+
+  #overview { display: flex; flex-direction: column; gap: 11px; margin-top: 14px; }
   #status { order: -1; }
-  #stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  #chart { flex: none; height: 230px; }
+  #status-detail { margin-top: 6px; font-size: 14px; }
+  /* one card with four numbers, instead of four cards */
+  #stats { gap: 0; padding: 14px 4px; border: 1px solid var(--edge); border-radius: 22px; background: var(--card); box-shadow: var(--shadow); }
+  #stats div { align-items: center; padding: 0 4px; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: center; }
+  #stats div + div { border-left: 1px solid var(--line); }
+  #stats svg { width: 20px; height: 20px; }
+  #stats dd { margin-top: 7px; font-size: 22px; }
+  #stats dt { margin-top: 2px; font-size: 13px; }
+  #week { display: grid; grid-template-columns: 1fr auto; }
+  #week-total { grid-area: 1 / 2 / span 2; margin: 0; align-self: center; font-size: 30px; }
+  #chart { grid-column: 1 / -1; height: 176px; min-height: 0; margin-top: 26px; }
   #bars { inset-inline-start: 34px; }
-  #settings, #themes, #setup .sheet { padding: 20px; }
-  nav button { gap: 5px; font-size: 14px; }
+  #bars i { border-radius: 8px; }
+  #pace { display: grid; grid-template-columns: minmax(0, 1fr) 148px; align-items: center; column-gap: 14px; }
+  #pace h2 { align-self: end; }
+  #pace .soft { align-self: start; }
+  .dial { grid-area: 1 / 2 / span 2; width: 100%; margin: 0; padding: 0; }
+  .dial b { font-size: 24px; }
+  .dial p span { font-size: 13px; }
+
+  #posts-title { margin: 22px 4px 10px; }
+  #posts { gap: 10px; }
+  /* their comment on the left and your dm on the right, like a chat */
+  .open { gap: 11px; padding: 16px; }
+  .flow { flex-wrap: wrap; gap: 8px; }
+  .flow .arrow { display: none; }
+  .chips { flex: 1 0 100%; max-width: 100%; }
+  .excerpt { flex: none; max-width: 88%; margin-left: auto; }
+  .editor { gap: 18px; padding: 2px 16px 18px; }
+  .fields { gap: 14px; }
+  .fields small { display: block; margin: 1px 0 0; font-size: 13px; }
+  .fields small:empty { display: none; }
+  .actions .primary { flex: 1 1 auto; }
+  .actions .delete { margin-left: 0; }
+
+  #settings, #themes, #redo, #setup .sheet { padding: 18px; }
+  #themes, #settings, #redo { margin-top: 14px; }
+  #swatches { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; }
+  #swatches label { gap: 6px; font-size: 13px; line-height: 1.25; }
+  .swatch { height: 58px; padding: 10px; border-radius: 16px; }
+  #settings li { gap: 2px; }
+  #settings li button { display: grid; place-items: center; width: 44px; padding: 0; margin-right: -10px; }
+  #settings li svg { width: 18px; height: 18px; }
+  #add-greetings, #add-replies, #redo button, #first-post { width: 100%; }
+  #first-post { margin-top: 12px; }
+  #bars { gap: 5px; }
+  #bars .today span { white-space: nowrap; }
+  #setup h2 { font-size: 19px; }
+  .copy { flex-wrap: wrap; }
+  .copy code { flex-basis: 100%; }
+  .copy button { flex: 1; }
+  #login { margin-top: 10vh; padding: 24px; }
+  #toast { bottom: calc(18px + env(safe-area-inset-bottom)); }
   .document { margin: 0; border: 0; border-radius: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
