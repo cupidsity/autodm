@@ -3,8 +3,7 @@
     {
       "keywords": [
         "FAANG",
-        "link",
-        "linkk"
+        "link"
       ],
       "message": "internship resources: cupidbity.com/resources",
       "post": "https://www.instagram.com/p/DhIzpUxERp4/",
@@ -43,7 +42,10 @@
   "recent_posts": 10,
   "check_every_seconds": 60,
   "max_dms_per_hour": 10,
-  "seconds_between_dms": [18, 22],
+  "seconds_between_dms": [
+    18,
+    22
+  ],
   "reply_to_one_in": 0,
   "hours_after_block": 6
 }
