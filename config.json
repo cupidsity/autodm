@@ -20,5 +20,6 @@
   "recent_posts": 10,
   "check_every_seconds": 60,
   "max_dms_per_hour": 200,
-  "seconds_between_dms": 15
+  "seconds_between_dms": 15,
+  "setup_done": false
 }

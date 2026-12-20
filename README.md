@@ -22,9 +22,9 @@ private Git Repository"**, because your server needs to read it. It asks for one
 
 Your posts, keywords and DM text will be public in that repo. Your Instagram token never goes there.
 
-### 2. Follow the Set up page
+### 2. Follow the setup steps
 
-Open your new dashboard and log in. **Set up** walks you through the rest, with the links and
+Open your new dashboard and log in. Setup is all you'll see until it's done. It walks you through the rest, with the links and
 commands already filled in for you:
 
 1. Make a GitHub token, so the dashboard can save your posts
@@ -114,7 +114,7 @@ You'll get a test message right away. If the server itself is off, it can't send
 #### See how it's doing on your dashboard
 
 **All posts** shows whether autodm is running, how many people are waiting, and how many DMs went out.
-The server command on the **Set up** page connects it. If your server was set up before this, the
+The server command in the setup steps connects it. If your server was set up before this, the
 dashboard shows a command to run once. If your server stops answering, it says so after 15 minutes.
 
 #### Check on it with /status
@@ -171,8 +171,8 @@ Don't run it there and on the server at the same time, or people could get two D
 | What you see | What to do |
 | --- | --- |
 | `App is missing the instagram_manage_messages permission` (#10) | Run `check`. If all say yes, publish the app, make a new token, then wait 30 to 60 minutes and retry |
-| `account owner has disabled access to Instagram Direct Messaging` (#200) | Turn **Allow access to messages** off and back on (**Set up**, step 2). Linking a Facebook Page can cause this |
-| `No linked Facebook Page found` | Link the Page to Instagram, assign it to your system user, then make a new token with all seven permissions (**Set up**, steps 2 to 5) |
+| `account owner has disabled access to Instagram Direct Messaging` (#200) | Turn **Allow access to messages** off and back on (**Settings > Redo setup**, step 2). Linking a Facebook Page can cause this |
+| `No linked Facebook Page found` | Link the Page to Instagram, assign it to your system user, then make a new token with all seven permissions (**Settings > Redo setup**, steps 2 to 5) |
 | `Access token is invalid or expired` | Copy the whole token again. The app secret and app ID won't work |
 | `We limit how often you can post, comment or do other things` (368) | Meta's spam block. Leave autodm running and wait. See [How many DMs you can send](#how-many-dms-you-can-send) |
 | Names show as "someone" | Same fixes as #10. Don't use `run` until names appear, or people may get two DMs |

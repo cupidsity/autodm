@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
   <meta name="robots" content="noindex">
   <title>autodm</title>
@@ -22,7 +22,6 @@
       <button type="button" data-view="draft">Drafts<span id="stat-drafts" class="count-badge">0</span></button>
     </nav>
     <div class="tools">
-      <button type="button" data-view="setup" aria-label="Set up" title="Set up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 4.500v5M8 14.500v5"/></svg></button>
       <button type="button" data-view="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3 1a7.6 7.6 0 0 0-2.6-1.5L14.200 2.500h-4l-.4 2.600a7.600 7.600 0 0 0-2.600 1.500l-2.300-1-2 3.400 2 1.500a7.600 7.600 0 0 0 0 3l-2 1.500 2 3.400 2.300-1a7.600 7.600 0 0 0 2.600 1.500l.4 2.600h4l.4-2.600a7.600 7.600 0 0 0 2.600-1.500l2.300 1 2-3.400z"/></svg></button>
       <button id="logout" type="button" aria-label="Log out" title="Log out" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg></button>
     </div>
@@ -44,10 +43,10 @@
       </div>
       <div id="overview">
         <dl id="stats">
-          <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3v4l4 5 4-5V3M8 21v-4l4-5 4 5v4"/></svg><dd id="status-waiting">0</dd><dt>Waiting for<br>a DM</dt></div>
-          <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg><dd id="status-hour">0</dd><dt>Sent in the<br>last hour</dt></div>
-          <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg><dd id="status-day">0</dd><dt>Sent in<br>24 hours</dt></div>
-          <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12h-9l-5 4v-4H4zM8 10h8"/></svg><dd id="stat-keywords">0</dd><dt>Keywords<br>people can use</dt></div>
+          <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3v4l4 5 4-5V3M8 21v-4l4-5 4 5v4"/></svg><dd id="status-waiting">0</dd><dt><span class="long">Waiting for<br>a DM</span><span class="short">Waiting</span></dt></div>
+          <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg><dd id="status-hour">0</dd><dt><span class="long">Sent in the<br>last hour</span><span class="short">Last hour</span></dt></div>
+          <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg><dd id="status-day">0</dd><dt><span class="long">Sent in<br>24 hours</span><span class="short">24 hours</span></dt></div>
+          <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12h-9l-5 4v-4H4zM8 10h8"/></svg><dd id="stat-keywords">0</dd><dt><span class="long">Keywords<br>people can use</span><span class="short">Keywords</span></dt></div>
         </dl>
         <section id="week" class="sheet" aria-labelledby="week-title">
           <h2 id="week-title">DMs sent</h2>
@@ -92,6 +91,12 @@
           <button class="cancel" type="button">Cancel</button>
         </div>
       </form>
+
+      <section id="redo" class="sheet" hidden>
+        <h2>Setup</h2>
+        <p class="soft">Go through the steps again, like for a new token or server. Your posts stay, and autodm keeps running.</p>
+        <button id="redo-setup" type="button">Redo setup</button>
+      </section>
 
       <form id="setup" hidden novalidate>
         <p id="setup-count"></p>
@@ -180,10 +185,10 @@
           </div>
         </section>
         <section class="step sheet" data-check="post" hidden>
-          <h2>Add your first post</h2>
-          <p>Add a post with a keyword, a DM and its Instagram link. <button id="first-post" type="button">Add a post</button></p>
+          <h2>Add your first post and test it</h2>
+          <p>Give it a keyword, a DM and its Instagram link. <button id="first-post" type="button">Add a post</button></p>
           <label class="tick"><input type="checkbox"><span>Comment your keyword on that post from a <b>different</b> account.</span></label>
-          <label class="tick"><input type="checkbox"><span>The DM arrived. It can take about 5 minutes, and it may be in <b>Message Requests</b>.</span></label>
+          <label class="tick"><input type="checkbox"><span>The DM arrived. It can take a few minutes, and it may be in <b>Message Requests</b>.</span></label>
           <p class="result" role="status"></p>
           <div class="actions">
             <button class="next primary" type="submit">Check and finish</button>
