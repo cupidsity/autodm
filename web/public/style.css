@@ -469,7 +469,9 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--comment); font: 1
   .post { border-radius: 22px; }
 
   #overview { display: flex; flex-direction: column; gap: 11px; margin-top: 14px; }
+  /* only shows up here when there's something to fix */
   #status { order: -1; }
+  #status:is([data-state=blocked], [data-state=running], [data-state=quiet]) { display: none; }
   #status-detail { margin-top: 6px; font-size: 14px; }
   /* one card with four numbers, instead of four cards */
   #stats { gap: 0; padding: 14px 4px; border: 1px solid var(--edge); border-radius: 22px; background: var(--card); box-shadow: var(--shadow); }
