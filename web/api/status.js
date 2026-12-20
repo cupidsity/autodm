@@ -13,7 +13,7 @@ module.exports = async (req, res) => {
   try {
     if (req.method === "GET") {
       if (!loggedIn(req)) return send(res, 401, { error: "Log in first." });
-      return send(res, 200, { status: unlock(await loadStatus()), key: statusKey() });
+      return send(res, 200, { status: unlock(await loadStatus()) });
     }
     const key = String(req.headers.authorization || "").replace(/^Bearer /, "");
     if (!same(key, statusKey())) return send(res, 401, { error: "That key isn't right." });

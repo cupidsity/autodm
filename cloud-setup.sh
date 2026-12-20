@@ -3,6 +3,7 @@
 #   bash cloud-setup.sh
 # It asks for your Instagram token the first time, then keeps autodm running,
 # including after reboots, and checks GitHub every minute for new settings.
+# With a dashboard address and key after it, it also connects the dashboard.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -72,6 +73,11 @@ if ! systemctl is-active --quiet autodm; then
   echo
   echo "autodm didn't start. The lines above should say why. Fix that, then run this again."
   exit 1
+fi
+if [ $# -eq 2 ]; then
+  echo
+  python3 autodm.py dashboard "$1" "$2" ||
+    echo "autodm still works. Your dashboard shows how to connect it later."
 fi
 # the dashboard's Set up page works out the same code, so it knows this finished
 repo=$(git remote get-url origin | sed -E 's#^https://github\.com/##; s#\.git$##' | tr '[:upper:]' '[:lower:]')

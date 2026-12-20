@@ -299,7 +299,12 @@ const clock = (seconds) => {
   return `${when.toLocaleDateString([], { weekday: "long" })} at ${time}`;
 };
 
-function showStatus({ status, key }) {
+// what the server needs to send its status here
+const dashboardLogin = () => `${location.origin}${HOME.replace(/\/$/, "")} ${setup.statusKey}`;
+
+function showStatus({ status }) {
+  if (!status && !rules.length) return; // still setting up, and that connects it
+
   const quietFor = status ? Date.now() / 1000 - status.at : 0;
   const lost = quietFor > 15 * 60; // it checks in at least every 5 minutes
   const state = !status ? "none" : lost ? "lost" : status.state;
@@ -321,7 +326,7 @@ function showStatus({ status, key }) {
   $("#status-numbers").hidden = !status;
   for (const name of ["waiting", "hour", "day"]) $(`#status-${name}`).textContent = status?.[name] ?? "";
   $("#status-connect").hidden = Boolean(status);
-  $("#status-command").textContent = `gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && python3 autodm.py dashboard ${location.origin}${HOME.replace(/\/$/, "")} ${key}"`;
+  $("#status-command").textContent = `gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && python3 autodm.py dashboard ${dashboardLogin()}"`;
   $("#status").hidden = OTHER_PAGES.includes(view);
 }
 
@@ -523,7 +528,7 @@ function fillSetup() {
   $("#privacy-link").textContent = `${location.origin}${HOME}privacy`;
   const folder = setup.repo.split("/")[1];
   // works the first time and when it's run again
-  $("#server-command").textContent = `{ git -C ${folder} pull -q 2>/dev/null || git clone -q https://github.com/${setup.repo}.git; } && bash ${folder}/setup.sh`;
+  $("#server-command").textContent = `{ git -C ${folder} pull -q 2>/dev/null || git clone -q https://github.com/${setup.repo}.git; } && bash ${folder}/setup.sh ${dashboardLogin()}`;
 }
 
 for (const button of document.querySelectorAll("[data-copy]"))
