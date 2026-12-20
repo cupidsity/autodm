@@ -54,7 +54,7 @@ def status_text(running=None):
                  f"Sent: **{autodm.sent_since(db, now - 3600)}** in the last hour, "
                  f"**{autodm.sent_since(db, now - autodm.DAY)}** in the last 24 hours"]
         if pace < autodm.META_MAX:
-            lines.append(f"Speed limit for now: {pace} an hour, {autodm.most_per_day(db, config)} a day")
+            lines.append(f"Speed limit for now: {pace} an hour")
         if replies:
             lines.append(f"Public replies waiting: {replies}")
         if oldest:

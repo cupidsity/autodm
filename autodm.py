@@ -726,13 +726,6 @@ def slow_start(db):
     return min(META_MAX, int(20 * 1.5 ** min(days, 20)))
 
 
-def most_per_day(db, config):
-    """While starting slowly, also cap the whole day at 6 busy hours' worth."""
-    pace = slow_start(db)
-    most = pace * 6 if pace < META_MAX else META_MAX * 24
-    return min(most, int(config.get("max_dms_per_day", most)))
-
-
 def is_quiet(config):
     """True during the hours when nothing should be sent, like [1, 6] for 1 to 6 AM."""
     if not config.get("quiet_hours"):
@@ -743,10 +736,12 @@ def is_quiet(config):
 
 
 def seconds_between(db, config):
-    """After a spam block, spread DMs out instead of sending them in a burst."""
+    """A random wait before the next DM, so they don't go out in a burst. After a spam block it's
+    45 to 90 seconds."""
     pace = slow_start(db)
-    return max(min(60, 3600 / pace) if pace < META_MAX else 0,
-               float(config.get("seconds_between_dms", 2)))
+    usual = max(min(60, 3600 / pace) if pace < META_MAX else 0,
+                float(config.get("seconds_between_dms", 2)))
+    return random.uniform(0.75, 1.5) * usual
 
 
 def limit_name(db):
@@ -816,12 +811,6 @@ def check_once(db, config, send=True, limit=None):
                     f"{(blocked_until(db) - time.time()) / 3600:.1f} hours. {waiting(db)} waiting.")
             break
         if is_quiet(config) and not limit:
-            break
-        if sent_since(db, time.time() - DAY) >= most_per_day(db, config):
-            if time.time() - state["told"] > 6 * 3600:
-                state["told"] = time.time()
-                log(f"Sent {most_per_day(db, config)} DMs in the last 24 hours, which is the limit for "
-                    f"now. {waiting(db)} waiting. They'll go out later.")
             break
         most = allowed_per_hour(db, config)
         if sent_lately(db) >= most:
@@ -1264,7 +1253,8 @@ def reply_later(db, config, token, comment, now=False):
     within seconds."""
     if not now and random.randrange(int(config.get("reply_to_one_in", 1))):
         return
-    wait = 0 if now else float(config.get("seconds_before_reply", 300))
+    # at least this long, and at most 6 times as long: 5 to 30 minutes
+    wait = 0 if now else float(config.get("seconds_before_reply", 300)) * random.uniform(1, 6)
     if wait <= 0:
         return reply_publicly(db, config, token, comment)
     with db:
