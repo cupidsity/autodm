@@ -16,6 +16,8 @@ Uses Meta's official Instagram API. Needs Python 3.9+ and nothing else.
                               the columns post, username, time and comment_id
   python3 autodm.py limit     show what Instagram's real hourly DM limit looks like so far
   python3 autodm.py alerts    get a Discord message when something stops working
+  python3 autodm.py dashboard ADDRESS KEY
+                              show how autodm is doing on your dashboard, which has this command
   python3 autodm.py run       keep running and send DMs (Ctrl+C to stop)
 """
 import csv
@@ -28,6 +30,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -50,6 +53,7 @@ PAGE_PERMISSIONS = ["pages_show_list", "pages_read_engagement", "pages_messaging
                     "business_management"]
 TOKEN_FILE = os.path.join(HERE, "token.txt")
 ALERTS_FILE = os.path.join(HERE, "discord.txt")
+DASHBOARD_FILE = os.path.join(HERE, "dashboard.txt")
 CONFIG_FILE = os.path.join(HERE, "config.json")
 DB_FILE = os.path.join(HERE, "history.db")
 
@@ -493,6 +497,75 @@ def set_up_alerts(db):
         f.write(address)
     os.chmod(ALERTS_FILE, 0o600)
     print("Alerts are on. Check your Discord channel for a test message.")
+
+
+# ---------- status ----------
+
+def status_now(db):
+    """How autodm is doing, in numbers. Discord and the dashboard both show this."""
+    now = time.time()
+    try:
+        state = "quiet" if is_quiet(load_config()) else "running"
+    except Stop:
+        state = "settings"
+    blocked, pace = blocked_until(db), slow_start(db)
+    oldest = db.execute("SELECT MIN(created) FROM comments WHERE status IN ('pending','retry')").fetchone()[0]
+    return {
+        "state": "blocked" if blocked and state != "settings" else state,
+        "again": int(blocked),
+        "waiting": waiting(db),
+        "hour": sent_since(db, now - 3600),
+        "day": sent_since(db, now - DAY),
+        "pace": pace if pace < META_MAX else 0,  # 0 means it isn't being held back
+        "replies": db.execute("SELECT COUNT(*) FROM replies").fetchone()[0],
+        "deadline": int(oldest + REPLY_WINDOW) if oldest else 0,
+        "failed": db.execute("SELECT COUNT(*) FROM comments WHERE status='failed' AND time>?",
+                             (now - 7 * DAY,)).fetchone()[0],
+    }
+
+
+def post_status(address, key, status):
+    request = urllib.request.Request(
+        f"{address}/api/status", data=json.dumps(status).encode(), method="POST",
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}", "User-Agent": "autodm"})
+    with urllib.request.urlopen(request, timeout=20):
+        pass
+
+
+def connect_dashboard(db, address, key):
+    address = address.rstrip("/")
+    if not re.fullmatch(r"https://[\w.-]+(/[\w./-]*)?", address) and not os.environ.get("AUTODM_API"):
+        raise Stop("The address should start with https://. Copy the whole command from your dashboard.")
+    try:
+        post_status(address, key, status_now(db))
+    except (OSError, ValueError) as e:
+        raise Stop(f"Your dashboard didn't accept it ({getattr(e, 'code', None) or 'no connection'}). "
+                   "Reload the dashboard and copy the command again.")
+    with open(os.open(DASHBOARD_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(f"{address} {key}")
+    os.chmod(DASHBOARD_FILE, 0o600)
+    print("Connected. Your dashboard now shows how autodm is doing.")
+
+
+def keep_reporting():
+    """Runs beside the main loop, so the dashboard stays up to date even while autodm waits."""
+    db, last, sent_at, told = open_db(), None, 0, 0
+    while True:
+        try:
+            with open(DASHBOARD_FILE, encoding="utf-8") as f:
+                address, key = f.read().split()
+            status = status_now(db)
+            if status != last or time.time() - sent_at > 300:
+                post_status(address, key, status)
+                last, sent_at = status, time.time()
+        except FileNotFoundError:
+            pass  # not connected to a dashboard
+        except Exception as e:  # never let this get in the way of sending DMs
+            if time.time() - told > 6 * 3600:
+                told = time.time()
+                log(f"Couldn't update the dashboard ({getattr(e, 'code', None) or type(e).__name__}). If it "
+                    "keeps happening, copy the command from your dashboard again.")
+        time.sleep(60)
 
 
 # ---------- settings ----------
@@ -1346,6 +1419,7 @@ def run(db):
     problem, pace, strikes, misses = None, None, 0, 0
     reported, reported_at = None, 0
     started_with = os.path.getmtime(__file__)
+    threading.Thread(target=keep_reporting, daemon=True).start()
     while True:
         if os.environ.get("INVOCATION_ID"):
             follow_rewritten_history()
@@ -1417,14 +1491,17 @@ def run(db):
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     if (command not in ("setup", "check", "preview", "test", "run", "send", "limit", "catch-up",
-                        "hidden", "missed", "alerts")
-            or len(sys.argv) != (3 if command in ("send", "missed") else 2)):
+                        "hidden", "missed", "alerts", "dashboard")
+            or len(sys.argv) != {"send": 3, "missed": 3, "dashboard": 4}.get(command, 2)):
         print(__doc__)
         return 1
     db = open_db()
     try:
         if command == "setup":
             setup(db)
+            return 0
+        if command == "dashboard":
+            connect_dashboard(db, sys.argv[2], sys.argv[3])
             return 0
         if command == "alerts":
             set_up_alerts(db)

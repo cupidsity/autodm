@@ -89,6 +89,7 @@ async function load() {
       ({ rules, replies, greetings, sha } = await api("posts"));
       render();
       fillSettings();
+      checkStatus();
     }
     if (!setup.hasToken || (!rules.length && readProgress().done.length < STEPS.length)) showView("setup");
   } catch (error) {
@@ -278,6 +279,7 @@ function showView(name) {
   $("#setup").hidden = name !== "setup";
   $("#settings").hidden = name !== "settings";
   $("#posts").hidden = $("#stats").hidden = OTHER_PAGES.includes(name);
+  $("#status").hidden = OTHER_PAGES.includes(name) || !$("#status-title").textContent;
   $("#add").hidden = !setup.hasToken || OTHER_PAGES.includes(name);
   if (name === "setup") showStep(nextStep());
   for (const button of document.querySelectorAll("[data-view]")) {
@@ -286,6 +288,50 @@ function showView(name) {
   }
   empty();
 }
+
+const clock = (seconds) => {
+  const when = new Date(seconds * 1000);
+  const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (when.toDateString() === new Date().toDateString()) return `at ${time}`;
+  return `${when.toLocaleDateString([], { weekday: "long" })} at ${time}`;
+};
+
+function showStatus({ status, key }) {
+  const quietFor = status ? Date.now() / 1000 - status.at : 0;
+  const lost = quietFor > 15 * 60; // it checks in at least every 5 minutes
+  const state = !status ? "none" : lost ? "lost" : status.state;
+  const [title, detail] = {
+    none: ["See how autodm is doing", "Run this once in Google's Cloud Shell to show how many people are waiting and if it's working."],
+    lost: ["Your server isn't answering", `It last checked in ${clock(status?.at)}. These numbers are from then.`],
+    settings: ["Stopped", "There's a problem in config.json, so nothing is being sent."],
+    blocked: ["Paused by Meta", `Sending looked like spam to Meta. autodm tries again ${clock(status?.again)}.`],
+    quiet: ["Quiet hours", "Nothing is sent right now. Everyone gets their DM after."],
+    running: ["Running", status?.pace ? `Sending up to ${status.pace} DMs an hour for now.` : "New comments get a DM within a few minutes."],
+  }[state];
+  const extra = [];
+  if (status?.deadline && status.waiting) extra.push(`The first person waiting runs out of time ${clock(status.deadline)}.`);
+  if (status?.replies) extra.push(`${status.replies} public ${status.replies === 1 ? "reply" : "replies"} still to post.`);
+  if (status?.failed) extra.push(`${status.failed} ${status.failed === 1 ? "DM" : "DMs"} failed this week.`);
+  $("#status").dataset.state = state;
+  $("#status-title").textContent = title;
+  $("#status-detail").textContent = [detail, ...extra].join(" ");
+  $("#status-numbers").hidden = !status;
+  for (const name of ["waiting", "hour", "day"]) $(`#status-${name}`).textContent = status?.[name] ?? "";
+  $("#status-connect").hidden = Boolean(status);
+  $("#status-command").textContent = `gcloud compute ssh autodm --zone=us-central1-a --command="cd autodm && python3 autodm.py dashboard ${location.origin} ${key}"`;
+  $("#status").hidden = OTHER_PAGES.includes(view);
+}
+
+async function checkStatus() {
+  try {
+    showStatus(await api("status"));
+  } catch {
+    // the posts still work without it, so leave whatever was there
+  }
+}
+setInterval(() => {
+  if (!document.hidden && !$("#dashboard").hidden && setup.hasToken) checkStatus();
+}, 60_000);
 
 // the two lists in Settings work the same way
 const LISTS = [

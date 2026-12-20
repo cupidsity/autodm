@@ -37,6 +37,18 @@
         <h1 id="view-title">All posts</h1>
         <button id="add" class="primary" type="button">Add a post</button>
       </div>
+      <section id="status" class="sheet" aria-labelledby="status-title" hidden>
+        <div class="state">
+          <h2 id="status-title"></h2>
+          <p id="status-detail"></p>
+        </div>
+        <dl id="status-numbers">
+          <div><dt>Waiting</dt><dd id="status-waiting"></dd></div>
+          <div><dt>Sent in the last hour</dt><dd id="status-hour"></dd></div>
+          <div><dt>Sent in 24 hours</dt><dd id="status-day"></dd></div>
+        </dl>
+        <span id="status-connect" class="copy" hidden><code id="status-command"></code><button type="button" data-copy="status-command">Copy</button></span>
+      </section>
       <dl id="stats">
         <div><dt>Posts on</dt><dd id="stat-on">0</dd></div>
         <div><dt>Paused</dt><dd id="stat-paused">0</dd></div>

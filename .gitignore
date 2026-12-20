@@ -1,6 +1,7 @@
 token.txt
 discord.txt
 discord-bot.txt
+dashboard.txt
 .venv/
 history.db*
 __pycache__/
