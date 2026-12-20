@@ -282,6 +282,10 @@ and your server picks that up. It never sees your Instagram token.
    **Add Existing**, and type a name like `my-autodm.vercel.app`. It's free if nobody has
    taken it, and the old address keeps working.
 
+Only if you show the dashboard inside an admin page of your own: set `DOOR_KEY` to a long
+random text, and have your server send the same text as the `X-Door-Key` header. The
+dashboard's own address then stops working, so nobody can go around your login.
+
 If you change a variable later, redeploy for it to take effect. Changing the password logs
 everyone out.
 

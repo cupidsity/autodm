@@ -1,4 +1,4 @@
-const { send, setupProblem, same, start, end, fromThisSite } = require("../lib/session");
+const { send, setupProblem, same, start, end, doorOpen, fromThisSite } = require("../lib/session");
 
 module.exports = async (req, res) => {
   if (!["POST", "DELETE"].includes(req.method)) return send(res, 405, { error: "Not allowed." });
@@ -7,6 +7,7 @@ module.exports = async (req, res) => {
     end(res);
     return send(res, 200, { ok: true });
   }
+  if (!doorOpen(req)) return send(res, 403, { error: "This address is closed. Log in on your own admin page." });
   const problem = setupProblem();
   if (problem) return send(res, 500, { error: problem });
   if (!same(req.body?.password ?? "", process.env.DASHBOARD_PASSWORD)) {

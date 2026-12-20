@@ -46,7 +46,12 @@ function end(res) {
   res.setHeader("Set-Cookie", cookie("", 0));
 }
 
+// with DOOR_KEY set, only a server of yours that sends the same key can reach the dashboard. for
+// when you show it inside another admin page that has its own login
+const doorOpen = (req) => !process.env.DOOR_KEY || same(req.headers["x-door-key"] ?? "", process.env.DOOR_KEY);
+
 function loggedIn(req) {
+  if (!doorOpen(req)) return false;
   const found = (req.headers.cookie || "").split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`));
   const [expires, signature] = (found || "").slice(COOKIE.length + 1).split(".");
   return Boolean(expires && signature && same(signature, sign(expires))
@@ -89,4 +94,4 @@ function unlock(text) {
   }
 }
 
-module.exports = { send, setupProblem, same, start, end, loggedIn, fromThisSite, statusKey, lock, unlock };
+module.exports = { send, setupProblem, same, start, end, doorOpen, loggedIn, fromThisSite, statusKey, lock, unlock };
