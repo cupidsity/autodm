@@ -8,12 +8,16 @@
 :root { --font: "Inter", system-ui, sans-serif; }
 :root, [data-theme] { --on-pill: var(--ink); }
 
+/* each theme is one pair of colors, from cupid-design's color notes: lilac is lavender and butter,
+   black and pink is pink on black, sky is sky blue and navy, matcha is sage and dusty pink, midnight
+   is lilac and plum. the second color glows behind things or is the deep color words use */
+
 :root, [data-theme="lilac"] {
   color-scheme: light;
-  --wall: linear-gradient(160deg, #efebe6 10%, #e4e0ea 55%, #c9d4e2);
-  --wave-one: #e79f9c;
-  --wave-two: #a9b7d8;
-  --wave-three: #d3b9e6;
+  --wall: linear-gradient(160deg, #f5f1e4 10%, #e6e0ef 55%, #d3c8ea);
+  --wave-one: #f8e58c;
+  --wave-two: #c4aee6;
+  --wave-three: #d8ccef;
   --shell: rgb(250 249 255 / .36);
   --card: linear-gradient(150deg, rgb(255 255 255 / .72), rgb(250 248 255 / .42));
   --solid: #fbfaff;
@@ -67,20 +71,20 @@
 }
 [data-theme="sky"] {
   color-scheme: light;
-  --wall: linear-gradient(160deg, #eef0f0 10%, #dde7f2 55%, #bfd3ea);
-  --wave-one: #a9c8ec;
-  --wave-two: #bcdfe6;
-  --wave-three: #f3e3d1;
+  --wall: linear-gradient(160deg, #eef4fa 10%, #dbe7f4 55%, #bcd3ec);
+  --wave-one: #a5cdf2;
+  --wave-two: #b3c6e6;
+  --wave-three: #cfe4f7;
   --shell: rgb(248 252 255 / .36);
   --card: linear-gradient(150deg, rgb(255 255 255 / .74), rgb(245 250 255 / .44));
   --solid: #f8fbff;
   --edge: rgb(255 255 255 / .88);
   --shadow: 0 12px 32px rgb(50 84 130 / .1);
-  --ink: #16212e;
-  --soft-ink: #4c5b6c;
-  --line: rgb(40 74 120 / .14);
-  --field-line: #7c8ca0;
-  --accent: #2566a8;
+  --ink: #131d33;
+  --soft-ink: #4a5770;
+  --line: rgb(30 50 100 / .14);
+  --field-line: #7b87a1;
+  --accent: #23477f;
   --bar: #74a9e0;
   --bar-soft: #bcd5f0;
   --comment: #dae6f2;
@@ -89,10 +93,10 @@
 }
 [data-theme="matcha"] {
   color-scheme: light;
-  --wall: linear-gradient(160deg, #f2efe4 10%, #e2e8d8 55%, #c3d3b8);
-  --wave-one: #b4cb9c;
-  --wave-two: #d9dfae;
-  --wave-three: #efd6cc;
+  --wall: linear-gradient(160deg, #f4efea 10%, #e3e9dc 55%, #c5d4bb);
+  --wave-one: #a9c09d;
+  --wave-two: #e6bcc8;
+  --wave-three: #cfdcc6;
   --shell: rgb(251 253 246 / .38);
   --card: linear-gradient(150deg, rgb(255 255 255 / .74), rgb(249 252 243 / .44));
   --solid: #fafcf5;
@@ -111,10 +115,10 @@
 }
 [data-theme="midnight"] {
   color-scheme: dark;
-  --wall: linear-gradient(160deg, #11101a 20%, #1a1730 65%, #1c2740);
-  --wave-one: #6550bd;
-  --wave-two: #2f4480;
-  --wave-three: #9a5c92;
+  --wall: linear-gradient(160deg, #11101a 20%, #1c1530 65%, #2a1834);
+  --wave-one: #6a4fc0;
+  --wave-two: #59305f;
+  --wave-three: #8d62b0;
   --shell: rgb(18 16 30 / .42);
   --card: linear-gradient(150deg, rgb(222 214 255 / .12), rgb(200 196 255 / .05));
   --solid: #1c1a2a;
