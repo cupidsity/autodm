@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Answers /status on Discord with how autodm is doing. It only reads autodm's history, so it can't
-send DMs or change anything. discord-setup.sh installs it on the server.
+Answers /status on Discord with how autodm is doing, and /retest lets your own test accounts get a
+DM again. It can't send DMs itself. discord-setup.sh installs it on the server.
 
   python3 discord_bot.py setup    save the bot's token
   python3 discord_bot.py run      stay online and answer /status
@@ -70,6 +70,7 @@ class StatusBot(discord.Client):
         about = await self.application_info()
         self.owners = {member.id for member in about.team.members} if about.team else {about.owner.id}
         self.tree.add_command(status)
+        self.tree.add_command(retest)
         await self.tree.sync()
         self.restart_when_updated.start()
 
@@ -93,6 +94,34 @@ async def status(interaction):
             text = status_text(is_running())
         except (sqlite3.Error, autodm.Stop, OSError) as e:
             text = f"Couldn't read autodm's status: {e}"
+    await interaction.response.send_message(text[:1900], ephemeral=True)
+
+
+def retest_text(accounts):
+    db = sqlite3.connect(autodm.DB_FILE, timeout=10)
+    try:
+        done = autodm.retest(db, accounts)
+    finally:
+        db.close()
+    lines = [f"**@{name}**: " + ("ready to test again" if count else "no DM on record, so it can test already")
+             for name, count in done.items()]
+    return "\n".join(lines).replace("_", "\\_") + (
+        "\n\nLeave a **new** comment with the keyword. Old comments can't get a second DM. These accounts go "
+        "first in line for a day, but the hourly limit still counts.")
+
+
+@app_commands.command(name="retest", description="Let your own test accounts get a DM again")
+@app_commands.describe(accounts="Instagram usernames, separated by commas")
+@app_commands.guild_only()
+@app_commands.default_permissions(administrator=True)
+async def retest(interaction, accounts: str):
+    if interaction.user.id not in interaction.client.owners:
+        text = "Only the owner of this bot can use this."
+    else:
+        try:
+            text = retest_text(accounts)
+        except (sqlite3.Error, autodm.Stop, OSError) as e:
+            text = f"That didn't work: {e}"
     await interaction.response.send_message(text[:1900], ephemeral=True)
 
 

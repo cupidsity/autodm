@@ -342,6 +342,9 @@ the dashboard shows a command to run once. If your server stops answering, it sa
 Type `/status` in your Discord server to see how many DMs are waiting, when they should all be sent,
 how many went out, and whether autodm is running. Only you can use it, and only you see the answer.
 
+`/retest` lets your own test accounts get a DM again. Type their usernames, then leave a new comment.
+They go first in line for a day. Without Discord, run `python3 autodm.py retest "name, name"`.
+
 1. In the [Discord developer portal](https://discord.com/developers/applications), click **New
    Application** and name it.
 2. Open **OAuth2**, tick `bot` and `applications.commands`, then open the link at the bottom and add

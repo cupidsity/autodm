@@ -18,6 +18,8 @@ Uses Meta's official Instagram API. Needs Python 3.9+ and nothing else.
   python3 autodm.py alerts    get a Discord message when something stops working
   python3 autodm.py dashboard ADDRESS KEY
                               show how autodm is doing on your dashboard, which has this command
+  python3 autodm.py retest "name, name"
+                              let your own test accounts get a DM again
   python3 autodm.py run       keep running and send DMs (Ctrl+C to stop)
 """
 import csv
@@ -551,6 +553,31 @@ def name_of(comment):
     return f"@{username_of(comment)}" if username_of(comment) else "someone"
 
 
+def testers_now(db):
+    return {name for name, until in json.loads(get_info(db, "testers") or "{}").items() if until > time.time()}
+
+
+def retest(db, text):
+    """Forget that these accounts got a DM, so their next comment gets one again, and put them first
+    in line for a day. Their old comments stay used up, because Meta allows one DM per comment."""
+    names = {name.strip().lstrip("@").lower() for name in re.split(r"[\s,]+", text)} - {""}
+    if not names or not all(re.fullmatch(r"[\w.]{1,30}", name) for name in names):
+        raise Stop("Type Instagram usernames, separated by commas.")
+    done = {}
+    for name in sorted(names):
+        people = {row[0] for row in db.execute(
+            "SELECT person FROM comments WHERE username=? AND person!=''", (name,))} | {name}
+        marks = ",".join("?" * len(people))
+        with db:  # a keyword keeps it from being looked at again when the keywords change
+            done[name] = db.execute(
+                f"""UPDATE comments SET status='skipped', message='', keyword=CASE keyword WHEN '' THEN '-'
+                ELSE keyword END WHERE status='sent' AND (username=? OR person IN ({marks}))""",
+                (name, *people)).rowcount
+    until = {name: time.time() + DAY for name in testers_now(db) | names}
+    set_info(db, "testers", json.dumps(until))
+    return done
+
+
 def fingerprint(message):
     return hashlib.sha256(message.strip().encode()).hexdigest() if message else ""
 
@@ -1024,6 +1051,9 @@ def check_once(db, config, send=True, limit=None):
     queue = db.execute("""SELECT id, post, person, username, keyword, code, created
         FROM comments WHERE status IN ('pending','retry') AND due<=? ORDER BY created""",
                        (time.time(),)).fetchall()
+    testers = testers_now(db)
+    if testers and send:  # your own test accounts don't wait in line
+        queue.sort(key=lambda row: row[3] not in testers)
     if not send:
         queue = sorted(queue + [(r[0], r[1], r[2], r[5], r[6], r[7], r[8]) for r in found],
                        key=lambda row: row[6])
@@ -1699,8 +1729,8 @@ def run(db):
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     if (command not in ("setup", "check", "preview", "test", "run", "send", "limit", "catch-up",
-                        "hidden", "missed", "alerts", "dashboard")
-            or len(sys.argv) != {"send": 3, "missed": 3, "dashboard": 4}.get(command, 2)):
+                        "hidden", "missed", "alerts", "dashboard", "retest")
+            or len(sys.argv) != {"send": 3, "missed": 3, "retest": 3, "dashboard": 4}.get(command, 2)):
         print(__doc__)
         return 1
     db = open_db()
@@ -1710,6 +1740,10 @@ def main():
             return 0
         if command == "dashboard":
             connect_dashboard(db, sys.argv[2], sys.argv[3])
+            return 0
+        if command == "retest":
+            for name, count in retest(db, sys.argv[2]).items():
+                print(f"@{name}: forgot {count} DM(s). Leave a new comment to test.")
             return 0
         if command == "alerts":
             set_up_alerts(db)
