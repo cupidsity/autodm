@@ -81,22 +81,65 @@ function toast(text) {
   toastTimer = setTimeout(() => $("#toast").classList.remove("show"), 5000);
 }
 
-async function load() {
+// the page this browser showed last, so the skeleton has the same shape
+const LAST_KEY = "autodm_last";
+let lastPage = null;
+try {
+  lastPage = localStorage.getItem(LAST_KEY);
+} catch {}
+
+function rememberPage(name) {
+  lastPage = name || lastPage;
+  try {
+    if (name) localStorage.setItem(LAST_KEY, name);
+    else localStorage.removeItem(LAST_KEY);
+  } catch {}
+}
+
+function loading(on) {
+  $("#shell").classList.toggle("loading", on);
+  $("main").setAttribute("aria-busy", on);
+  $("#header").inert = $("#dashboard").inert = on;
+  if (!on) return;
+  const home = lastPage === "home";
+  show(true);
+  $("#shell").classList.toggle("plain", !home);
+  $("#shell").classList.toggle("setting-up", lastPage === "setup");
+  $("#view-title").textContent = home ? hello() : "Let's set up autodm";
+  for (const part of ["nav", ".tools [data-view=settings]", "#overview", "#posts-title", "#add"]) $(part).hidden = !home;
+}
+
+async function load(loggedIn) {
   problem("");
+  // on a new browser, wait to see if it's the login page that opens
+  if (loggedIn) loading(true);
+  let found = false;
   try {
     setup = await api("setup");
-    show(true);
+    found = true;
+    loading(true);
     fillSetup();
     if (setup.hasToken) {
+      const status = api("status").catch(() => null);
       ({ rules, replies, greetings, setupDone, sha } = await api("posts"));
       render();
       fillSettings();
-      await checkStatus();
+      // the numbers can come in later if they're slow
+      const shown = status.then((result) => result && showStatus(result));
+      await Promise.race([shown, new Promise((done) => setTimeout(done, 4000))]);
     }
+    loading(false);
     showView(locked() ? "setup" : "all");
   } catch (error) {
-    if (error.status === 401) show(false);
-    else problem(error.message);
+    loading(false);
+    if (error.status === 401) {
+      rememberPage(null);
+      return show(false);
+    }
+    problem(error.message);
+    if (found) showView(view);
+    $("#dashboard").hidden = $("#header").hidden = !found;
+    $("#empty").hidden = true;
   }
 }
 
@@ -319,6 +362,7 @@ function showView(name) {
   }
   movePill();
   empty();
+  rememberPage(locked() ? "setup" : "home");
 }
 
 // the numbers only show on the first page, once there's something to show
@@ -741,7 +785,7 @@ $("#login").addEventListener("submit", async (event) => {
   try {
     await api("login", "POST", { password: $("#password").value });
     $("#password").value = "";
-    await load();
+    await load(true);
   } catch (error) {
     $(".error", form).textContent = error.message;
   } finally {
@@ -754,10 +798,11 @@ $("#logout").addEventListener("click", async () => {
     await api("login", "DELETE");
     rules = [];
     $("#posts").replaceChildren();
+    rememberPage(null);
     show(false);
   } catch (error) {
     problem(error.message);
   }
 });
 
-load();
+load(Boolean(lastPage));

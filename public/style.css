@@ -283,7 +283,7 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.005em; }
 #login { display: grid; gap: 12px; width: min(370px, 100%); margin: 14vh auto 0; padding: 30px; border-radius: 28px; -webkit-backdrop-filter: blur(26px); backdrop-filter: blur(26px); }
 #login .brand { margin-bottom: 10px; padding: 0; font-size: 20px; }
 
-#posts { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+#posts, #ghosts { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .post { min-width: 0; }
 .bar { display: flex; align-items: center; gap: 18px; padding-right: 20px; }
 .open {
@@ -440,6 +440,43 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--comment); font: 1
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 
+/* while it loads: the real page, with grey shapes where the numbers and posts go */
+#shell:not(.loading) :is(#ghosts, #ghost-step), .loading.plain #ghosts, .loading:not(.plain) #ghost-step { display: none; }
+.loading :is(#posts, #empty, #setup, #settings, #themes, #redo, #status-connect, #bars b) { display: none; }
+.loading #dashboard { cursor: progress; }
+.loading :is(#stats dd, #week-total, #pace-sent, #pace-most, #status-title, #status-detail, .count-badge, #bars i, #bars span),
+#ghosts i, #ghost-step i, .loading.plain:not(.setting-up) #view-title {
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+  color: transparent;
+  animation: breathe 1.5s ease-in-out infinite;
+}
+@keyframes breathe { 50% { opacity: .45; } }
+.loading #stats dd { width: 2.1em; }
+.loading #week-total { width: 2.6em; min-height: 1.1em; }
+.loading #pace-sent { width: 1.5em; min-height: 1.05em; margin-inline: auto; }
+.loading #pace-most { width: 3.4em; min-height: 1.2em; margin: 5px auto 0; }
+.loading #status-title { width: 60%; min-height: 1.3em; }
+.loading #status-title::before { display: none; }
+#shell.loading #status-detail { min-height: 102px; border-radius: 4px; background: repeating-linear-gradient(color-mix(in srgb, var(--ink) 11%, transparent) 0 14px, transparent 14px 22px); }
+#shell.loading .count-badge { border-radius: 5px; }
+.loading .dial line { stroke: var(--off); }
+.loading #bars i { height: 34%; }
+.loading #bars li:nth-child(3n + 2) i { height: 56%; }
+.loading #bars li:nth-child(4n + 3) i { height: 74%; }
+.loading #bars span { width: 70%; max-width: 34px; height: 14px; margin-block: 3px; border-radius: 6px; }
+.loading.plain:not(.setting-up) #view-title { flex: none; width: 9em; overflow: hidden; white-space: nowrap; }
+#ghosts i { display: block; height: 17px; }
+#ghosts .heading i { width: 46%; }
+#ghosts .heading i + i { width: 66%; height: 13px; margin-top: 8px; }
+#ghosts .flow { width: 100%; }
+#ghosts .chip { flex: none; width: 84px; height: 34px; }
+#ghosts .excerpt { width: 72%; height: 34px; }
+#ghost-step { display: grid; gap: 18px; max-width: 720px; margin-top: 18px; }
+#ghost-step i { height: 16px; width: 92%; }
+#ghost-step i:first-child { width: 55%; height: 22px; margin-bottom: 4px; }
+#ghost-step i:last-child { width: 150px; height: 42px; margin-top: 6px; border-radius: 21px; }
+
 @media (max-width: 1080px) {
   #overview { grid-template: "stats stats" auto "week week" auto "status pace" auto / minmax(0, 1fr) minmax(0, 1fr); }
 }
@@ -481,7 +518,7 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--comment); font: 1
   #overview { display: flex; flex-direction: column; gap: 11px; margin-top: 14px; }
   /* only shows up here when there's something to fix */
   #status { order: -1; }
-  #status:is([data-state=blocked], [data-state=running], [data-state=quiet]) { display: none; }
+  #status:is([data-state=blocked], [data-state=running], [data-state=quiet]), .loading #status { display: none; }
   #status-detail { margin-top: 6px; font-size: 14px; }
   /* one card with four numbers, instead of four cards */
   #stats { gap: 0; padding: 14px 4px; border: 1px solid var(--edge); border-radius: 22px; background: var(--card); box-shadow: var(--shadow); }
@@ -503,7 +540,7 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--comment); font: 1
   .dial p span { font-size: 13px; }
 
   #posts-title { margin: 22px 4px 10px; }
-  #posts { gap: 10px; }
+  #posts, #ghosts { gap: 10px; }
   /* their comment on the left and your dm on the right, like a chat */
   .open { gap: 11px; padding: 16px; }
   .flow { flex-wrap: wrap; gap: 8px; }
@@ -538,5 +575,5 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--comment); font: 1
   .document { margin: 0; border: 0; border-radius: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after { transition: none !important; }
+  *, ::before, ::after { transition: none !important; animation: none !important; }
 }

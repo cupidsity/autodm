@@ -52,7 +52,7 @@
           <h2 id="week-title">DMs sent</h2>
           <p class="soft">The last 7 days</p>
           <p id="week-total"></p>
-          <div id="chart"><ul id="chart-lines" aria-hidden="true"></ul><ol id="bars"></ol></div>
+          <div id="chart"><ul id="chart-lines" aria-hidden="true"><li></li><li></li><li></li><li></li><li></li></ul><ol id="bars"><li><i></i><span></span></li><li><i></i><span></span></li><li><i></i><span></span></li><li><i></i><span></span></li><li><i></i><span></span></li><li><i></i><span></span></li><li><i></i><span></span></li></ol></div>
         </section>
         <section id="status" class="sheet" aria-labelledby="status-title">
           <h2 id="status-title"></h2>
@@ -68,6 +68,13 @@
       <h2 id="posts-title">Your posts</h2>
       <p id="empty" class="sheet" hidden></p>
       <ul id="posts"></ul>
+      <!-- shown while the posts or the setup steps load -->
+      <ul id="ghosts" aria-hidden="true">
+        <li class="post"><div class="bar"><div class="open"><div class="heading"><i></i><i></i></div><div class="flow"><i class="chip"></i><i class="excerpt"></i></div></div></div></li>
+        <li class="post"><div class="bar"><div class="open"><div class="heading"><i></i><i></i></div><div class="flow"><i class="chip"></i><i class="excerpt"></i></div></div></div></li>
+        <li class="post"><div class="bar"><div class="open"><div class="heading"><i></i><i></i></div><div class="flow"><i class="chip"></i><i class="excerpt"></i></div></div></div></li>
+      </ul>
+      <div id="ghost-step" class="sheet" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
       <fieldset id="themes" class="sheet" hidden>
         <legend>Colors</legend>
