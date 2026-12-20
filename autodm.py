@@ -105,6 +105,17 @@ class ApiError(Exception):
         return f"{str(self).splitlines()[0]} ({self.code}/{self.subcode}, trace ID {self.trace})"
 
     @property
+    def blocked(self):
+        """True when Meta has stopped the whole account for a while, not just this one DM."""
+        return (self.code == SPAM_BLOCK or self.no_links
+                or (self.code == 10 and self.subcode == 1893063))  # the Page can't send for now
+
+    @property
+    def no_links(self):
+        """Meta's words are "Invalid message id", but this means the account can't send links."""
+        return self.code == 508 or self.subcode == 2534122
+
+    @property
     def rate_limited(self):
         """Also goes by the wording, in case Meta changes its error numbers."""
         return (self.status == 429 or self.code in (4, 9, 17, 32, 341, 368, 613)
@@ -201,7 +212,7 @@ def call(method, path, token, params=None, body=None, versioned=True):
         raise Stop("Instagram is blocking message access. In the Instagram app, go to "
                    "Settings > Messages and story replies, find 'Connected tools', and turn "
                    "on 'Allow access to messages'. Wait a minute, then try again.")
-    if not error.rate_limited and (error.code == 10 or (error.code and 200 <= error.code <= 299)):
+    if not error.rate_limited and not error.blocked and (error.code == 10 or (error.code and 200 <= error.code <= 299)):
         raise NoPermission(f"Your app is missing a permission. Instagram said: {error}\n{WAIT_HELP}")
     raise error
 
@@ -503,9 +514,11 @@ def set_up_alerts(db):
 
 def status_now(db):
     """How autodm is doing, in numbers. Discord and the dashboard both show this."""
-    now = time.time()
+    now, most = time.time(), META_MAX
     try:
-        state = "quiet" if is_quiet(load_config()) else "running"
+        config = load_config()
+        state = "quiet" if is_quiet(config) else "running"
+        most = min(most, int(config.get("max_dms_per_hour", most)))
     except Stop:
         state = "settings"
     blocked, pace = blocked_until(db), slow_start(db)
@@ -516,7 +529,7 @@ def status_now(db):
         "waiting": waiting(db),
         "hour": sent_since(db, now - 3600),
         "day": sent_since(db, now - DAY),
-        "pace": pace if pace < META_MAX else 0,  # 0 means it isn't being held back
+        "pace": pace if pace < most else 0,  # 0 means it isn't being held back
         "replies": db.execute("SELECT COUNT(*) FROM replies").fetchone()[0],
         "deadline": int(oldest + REPLY_WINDOW) if oldest else 0,
         "failed": db.execute("SELECT COUNT(*) FROM comments WHERE status='failed' AND time>?",
@@ -777,15 +790,17 @@ def blocked_until(db):
     return until if until > time.time() else 0
 
 
-def note_block(db):
+def note_block(db, links=False):
     """Stop all DMs and replies for 12 hours. Trying again sooner can make a spam block longer."""
     if blocked_until(db):
         return
     set_info(db, "blocked_until", time.time() + BLOCK_HOURS * 3600)
-    log("Meta blocked this account for now, because it looked like spam. Nothing will be sent for "
+    reason = ("Meta isn't letting this account send links for now" if links else
+              "Meta blocked this account for now, because it looked like spam")
+    log(f"{reason}. Nothing will be sent for "
         f"{BLOCK_HOURS} hours. {waiting(db)} people stay on the waiting list.")
     set_info(db, "alert_block", 0)  # each block is news
-    alert(db, "block", "**DMs are paused.** Meta blocked sending for now because it looked like spam. "
+    alert(db, "block", f"**DMs are paused.** {reason}. "
           f"autodm tries again in {BLOCK_HOURS} hours. {waiting(db)} people are waiting.")
     set_info(db, "tell_when_back", "yes")
 
@@ -1247,7 +1262,7 @@ def send_dm(db, token, user_id, comment, message):
             call("POST", f"{page['id']}/messages", page["token"], body=body)
         except (ApiError, NoPermission) as e:
             about_person = str(getattr(e, "subcode", None) or "").startswith("2534")
-            if getattr(e, "rate_limited", False) or about_person or (
+            if getattr(e, "rate_limited", False) or getattr(e, "blocked", False) or about_person or (
                     isinstance(e, ApiError) and e.code is None):
                 raise
             alert(db, "page", "**Meta refused your Facebook Page.** DMs are going out the slower way for now.")
@@ -1277,8 +1292,8 @@ def deliver(db, token, user_id, comment, post_id, message, greeting=""):
     try:
         send_dm(db, token, user_id, comment, f"{greeting}\n\n{message}" if greeting else message)
     except (ApiError, NoPermission) as e:
-        if getattr(e, "code", None) == SPAM_BLOCK:
-            note_block(db)
+        if getattr(e, "blocked", False):
+            note_block(db, links=e.no_links)
             raise
         if getattr(e, "rate_limited", False):
             # Meta's real limit is lower than expected, so aim under it from now on
@@ -1359,7 +1374,7 @@ def reply_publicly(db, config, token, comment):
         log(f'Replied "{text}" to {name_of(comment)}')
     except (ApiError, Stop) as e:
         log(f"The DM was sent, but the public reply failed: {e}")
-        if getattr(e, "code", None) == SPAM_BLOCK:
+        if getattr(e, "blocked", False):
             note_block(db)
 
 

@@ -42,8 +42,8 @@
   ],
   "recent_posts": 10,
   "check_every_seconds": 60,
-  "max_dms_per_hour": 750,
-  "seconds_between_dms": 2,
+  "max_dms_per_hour": 200,
+  "seconds_between_dms": 15,
   "reply_to_one_in": 3,
   "quiet_hours": [
     1,
