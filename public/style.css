@@ -196,10 +196,20 @@ button:disabled { opacity: .5; cursor: wait; }
 .logo { width: 32px; height: 32px; stroke-width: 3; }
 .logo path:first-child { fill: var(--accent); stroke: none; }
 .logo path:last-child { stroke: var(--on-accent); }
-nav { display: flex; gap: 2px; padding: 5px; border: 1px solid var(--edge); border-radius: 28px; background: var(--card); box-shadow: var(--shadow); }
-nav button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding-inline: 20px; border-radius: 22px; background: none; font-weight: 450; }
+nav { position: relative; isolation: isolate; display: flex; gap: 2px; padding: 5px; border: 1px solid var(--edge); border-radius: 28px; background: var(--card); box-shadow: var(--shadow); }
+nav button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding-inline: 20px; border-radius: 22px; background: none; font-weight: 500; transition: background-color .2s, color .25s, transform .15s; }
+nav button:active { transform: scale(.95); }
+/* one pill that slides to the open tab, app.js tells it where */
+nav::before {
+  content: ""; position: absolute; z-index: -1; top: 0; left: 0;
+  width: var(--tab-width, 0); height: var(--tab-height, 0); transform: translate(var(--tab-left, 0), var(--tab-top, 0));
+  border-radius: 22px; background: var(--pill); box-shadow: 0 4px 14px rgb(0 0 0 / .08);
+  opacity: 0; transition: opacity .2s;
+}
+nav[data-open]::before { opacity: 1; transition: transform .4s cubic-bezier(.3, .9, .3, 1), width .4s cubic-bezier(.3, .9, .3, 1), opacity .2s; }
 nav button:hover { background: var(--hover); }
-nav [aria-current], nav [aria-current]:hover, .tools [aria-current], .tools [aria-current]:hover { background: var(--pill); box-shadow: 0 4px 14px rgb(0 0 0 / .08); color: var(--on-pill); font-weight: 550; }
+nav [aria-current], nav [aria-current]:hover { background: none; color: var(--on-pill); }
+.tools [aria-current], .tools [aria-current]:hover { background: var(--pill); box-shadow: 0 4px 14px rgb(0 0 0 / .08); color: var(--on-pill); font-weight: 550; }
 .count-badge { color: var(--soft-ink); font-size: 13px; font-variant-numeric: tabular-nums; }
 [aria-current] .count-badge { color: inherit; }
 .tools { grid-column: -2 / -1; display: flex; justify-content: flex-end; gap: 8px; }
