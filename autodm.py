@@ -1483,6 +1483,11 @@ def fill_in(text, name, keyword):
     return text.replace("{name}", name).replace("{keyword}", keyword)
 
 
+def page_off(reason):
+    log(f"Couldn't send through your Facebook Page, so using the direct way for the next hour: {reason}")
+    page_cache.update(page=None, time=time.time())
+
+
 def send_dm(db, token, user_id, comment, message):
     """Send through the Page if there is one. If Meta won't allow that, use the direct way."""
     name = f"@{username_of(comment)}" if username_of(comment) else "there"
@@ -1505,10 +1510,22 @@ def send_dm(db, token, user_id, comment, message):
             if isinstance(e, ApiError) and (e.rate_limited or e.blocked or e.about_person
                                             or e.temporary or e.code is None):
                 raise
+            # "Invalid parameter" can also mean this one person is gone, so the direct way decides
+            # whether it was the Page. the Page only stays off if the direct way gets further
+            reason = str(e).splitlines()[0]
+            try:
+                call("POST", f"{user_id}/messages", token, body=body)
+            except ApiError as direct:
+                if direct.about_person:
+                    log(f"Your Facebook Page couldn't reach this person either ({reason}), so the Page is fine.")
+                else:
+                    page_off(reason)
+                raise
+            page_off(reason)
             alert(db, "page", "**Meta refused your Facebook Page.** DMs are going out the slower way for now.")
-            log("Couldn't send through your Facebook Page, so using the direct way for the next "
-                f"hour: {str(e).splitlines()[0]}")
-            page_cache.update(page=None, time=time.time())
+            if get_info(db, "dm_route") == "page":
+                set_info(db, "dm_route", "direct")
+            return
         else:
             if get_info(db, "dm_route") != "page":  # the old figures were for the other limit
                 set_info(db, "dm_route", "page")
