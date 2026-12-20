@@ -134,6 +134,7 @@ Edit `config.json` and replace the example with your own:
   Remove them all to only send DMs.
 - **`check_every_seconds`** is how often it looks for comments. Checking less often leaves
   more room for other requests. With more than 5 posts it checks every 5 minutes.
+- Replies under your own comments count too, so people can reply to your pinned comment with the keyword.
 - **`max_dms_per_hour`** is the most autodm will send. It starts at 200. autodm
   never goes over 675, which is 90% of Meta's 750. Your real limit may be lower, and autodm
   slows down by itself when you get close to it. See
