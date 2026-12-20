@@ -205,11 +205,15 @@ You don't need to change any settings for this:
 - If Meta says it's too many, autodm waits, lowers its own limit, and slowly works back up.
 - Everyone stays on the waiting list, oldest first, for up to 7 days.
 
+**autodm stops at 200 an hour by itself**, with 11 to 22 seconds between DMs. You can raise
+`max_dms_per_hour` in `config.json`, but start low with a new app or Page.
+
 **750 is not a promise.** Meta also blocks accounts for a while when their activity looks like spam,
 and doesn't say how much is too much. The original account was blocked (error 368) after about 35 DMs
 and 35 public replies in an hour. Its app and its Page were both new. If that happens:
 
-- autodm stops sending for 12 hours, then tries one DM. If it's still blocked, it waits another 12.
+- autodm stops sending for 12 hours, then tries one DM. It does the same when Meta blocks links from
+  your account (error 508) or restricts your Page. If it's still blocked, it waits another 12.
 - After that it sends up to 20 an hour on the first day, 30 on the second, 45 on the third, and so on.
   DMs go out 45 to 90 seconds apart.
 - Nobody is dropped from the waiting list unless Meta's 7 days run out.
