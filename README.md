@@ -129,7 +129,7 @@ Edit `config.json` and replace the example with your own:
 - **`post`** limits a rule to one post. Use the full link with `/p/` or `/reel/` in it,
   not a `/share/` link. Leave it out to cover all your recent posts.
 - **Several posts** can use the same keyword. Add one rule per post.
-- **Public replies** are posted under a comment about 5 minutes after that person's DM is sent. Change
+- **Public replies** are posted under a comment 5 to 30 minutes after that person's DM is sent. Change
   the list in your dashboard under **Settings**, or edit `public_replies` in `config.json`.
   Remove them all to only send DMs.
 - **`check_every_seconds`** is how often it looks for comments. Checking less often leaves
@@ -144,7 +144,6 @@ Edit `config.json` and replace the example with your own:
 - **`reply_to_one_in`** posts a public reply for about one person in that many. 1 replies to everyone.
 - **`quiet_hours`** with **`time_zone`** sends nothing during those hours, like `[1, 6]` and
   `"America/New_York"` for 1 to 6 AM. Everyone waits until after.
-- **`max_dms_per_day`** caps a whole day. While autodm is starting slowly it uses its own daily cap.
 - Keywords ignore capitals and only match whole words: "LINK pls" works, "linked" doesn't.
 
 ## Part 4: Test it
@@ -387,7 +386,7 @@ and 35 public replies in an hour. Its app and its Page were both new. If that ha
 
 - autodm stops sending for 12 hours, then tries one DM. If it's still blocked, it waits another 12.
 - After that it sends up to 20 an hour on the first day, 30 on the second, 45 on the third, and so on.
-  It also caps the whole day, at 120 on the first, 180 on the second and 270 on the third.
+  DMs go out 45 to 90 seconds apart.
 - Nobody is dropped from the waiting list unless Meta's 7 days run out.
 - Don't restart autodm to try sooner. It remembers the block, and more tries could make it longer.
 
