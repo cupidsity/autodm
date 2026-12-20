@@ -44,10 +44,5 @@
   "check_every_seconds": 60,
   "max_dms_per_hour": 200,
   "seconds_between_dms": 15,
-  "reply_to_one_in": 3,
-  "quiet_hours": [
-    1,
-    6
-  ],
-  "time_zone": "America/New_York"
+  "reply_to_one_in": 3
 }
