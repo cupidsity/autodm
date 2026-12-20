@@ -4,6 +4,14 @@ const { saveStatus, loadStatus, GitHubError } = require("../lib/github");
 const STATES = ["running", "blocked", "quiet", "settings"];
 const NUMBERS = ["again", "waiting", "hour", "day", "pace", "replies", "deadline", "failed"];
 
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+
+// for the chart and the gauge. servers that haven't updated yet don't send these.
+function extras({ limit, from, hours }) {
+  if (!isCount(limit) || !isCount(from) || !Array.isArray(hours) || hours.length !== 168 || !hours.every(isCount)) return {};
+  return { limit, from, hours };
+}
+
 // GET is the dashboard asking. POST is the server telling, with its own key.
 module.exports = async (req, res) => {
   if (!["GET", "POST"].includes(req.method)) return send(res, 405, { error: "Not allowed." });
@@ -17,9 +25,9 @@ module.exports = async (req, res) => {
     }
     const key = String(req.headers.authorization || "").replace(/^Bearer /, "");
     if (!same(key, statusKey())) return send(res, 401, { error: "That key isn't right." });
-    if (!STATES.includes(req.body?.state) || !NUMBERS.every((name) => Number.isSafeInteger(req.body[name]) && req.body[name] >= 0))
+    if (!STATES.includes(req.body?.state) || !NUMBERS.every((name) => isCount(req.body[name])))
       return send(res, 400, { error: "That isn't a status." });
-    const status = { state: req.body.state, at: Math.floor(Date.now() / 1000) };
+    const status = { state: req.body.state, at: Math.floor(Date.now() / 1000), ...extras(req.body) };
     for (const name of NUMBERS) status[name] = req.body[name];
     await saveStatus(lock(status));
     return send(res, 200, { saved: true });
