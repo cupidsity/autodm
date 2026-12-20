@@ -2,6 +2,7 @@
 # creates a free google cloud server and starts autodm on it. run it in cloud shell:
 #   git clone https://github.com/YOUR-USERNAME/autodm.git && bash autodm/setup.sh
 # it's safe to run again: it updates the server and keeps your token and history.
+# the dashboard adds its address and a key to the end, so it can show how autodm is doing.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -11,6 +12,12 @@ zone=${ZONE:-us-central1-a} # the free tier only covers us-west1, us-central1 an
 stop() { printf '\n%s\n' "$*" >&2; exit 1; }
 say() { printf '\n%s\n' "$*"; }
 on_server() { gcloud compute ssh "$server" --project="$project" --zone="$zone" --quiet "$@"; }
+
+# these go into a command on the server, so only accept what the dashboard makes
+dashboard=""
+if [[ ${1:-} =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?$ && ${2:-} =~ ^[a-f0-9]{40}$ ]]; then
+  dashboard="$1 $2"
+fi
 
 command -v gcloud >/dev/null || stop "Run this in Google Cloud Shell: https://shell.cloud.google.com"
 
@@ -63,7 +70,7 @@ say "Installing autodm"
 on_server --command="set -e
   command -v git >/dev/null && command -v python3 >/dev/null || { sudo apt-get update -qq; sudo apt-get install -yqq git python3 >/dev/null; }
   if [ -d autodm/.git ]; then git -C autodm remote set-url origin '$repo'; git -C autodm pull --ff-only --quiet; else git clone --quiet '$repo' autodm; fi"
-on_server --command="bash autodm/cloud-setup.sh" -- -t
+on_server --command="bash autodm/cloud-setup.sh $dashboard" -- -t
 
 say "Once you've typed in the code, you can close this window and turn off your computer."
 echo "To watch what it's doing: gcloud compute ssh $server --zone=$zone --command='sudo journalctl -u autodm -f'"

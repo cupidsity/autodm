@@ -112,8 +112,8 @@ You'll get a test message right away. If the server itself is off, it can't send
 #### See how it's doing on your dashboard
 
 **All posts** shows whether autodm is running, how many people are waiting, and how many DMs went out.
-The first time, it shows a command to run in Cloud Shell, which connects your server to it. If your
-server stops answering, the dashboard says so after 15 minutes.
+The server command on the **Set up** page connects it. If your server was set up before this, the
+dashboard shows a command to run once. If your server stops answering, it says so after 15 minutes.
 
 #### Check on it with /status
 
