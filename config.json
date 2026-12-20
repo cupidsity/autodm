@@ -44,5 +44,6 @@
   "check_every_seconds": 60,
   "max_dms_per_hour": 200,
   "seconds_between_dms": 15,
-  "reply_to_one_in": 3
+  "reply_to_one_in": 3,
+  "start_sending_at": "2026-12-20T10:00:00-05:00"
 }
