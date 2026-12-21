@@ -410,7 +410,8 @@ You don't need to change any settings for this:
 and doesn't say how much is too much. The original account was blocked (error 368) after about 35 DMs
 and 35 public replies in an hour. Its app and its Page were both new. If that happens:
 
-- autodm stops sending for 12 hours (`hours_after_block` in `config.json`), then tries one DM. It does the same when Meta blocks links from
+- autodm stops sending for 12 hours (`hours_after_block` in `config.json`), then tries one DM. Use two
+  numbers, like `[1, 6]`, to try once after 1 hour and wait 6 hours each time after that. It does the same when Meta blocks links from
   your account (error 508) or restricts your Page. If it's still blocked, it waits that long again.
 - After that it sends up to 10 an hour for the first 24 hours and 50 an hour until 48 hours, spread
   over each hour, then goes back to `max_dms_per_hour`. Change the steps with `slow_after_block`,

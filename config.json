@@ -48,5 +48,5 @@
     22
   ],
   "reply_to_one_in": 0,
-  "hours_after_block": 1
+  "hours_after_block": [1, 6]
 }

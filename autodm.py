@@ -789,8 +789,10 @@ def load_config():
     if not (isinstance(gap, (int, float)) and gap >= 0 or isinstance(gap, list) and len(gap) == 2
             and all(isinstance(wait, (int, float)) for wait in gap) and 0 <= gap[0] <= gap[1]):
         raise Stop('"seconds_between_dms" needs the shortest and longest wait, like [18, 22].')
-    if not 1 <= block_hours(config) <= 168:
-        raise Stop('"hours_after_block" must be from 1 to 168.')
+    wait = config.get("hours_after_block", BLOCK_HOURS)
+    waits = wait if isinstance(wait, list) else [wait]
+    if not (1 <= len(waits) <= 2 and all(isinstance(hours, (int, float)) and 1 <= hours <= 168 for hours in waits)):
+        raise Stop('"hours_after_block" must be from 1 to 168 hours, or two like [1, 6].')
     steps = config.get("slow_after_block", SLOW_AFTER_BLOCK)
     if not (isinstance(steps, list) and all(isinstance(step, list) and len(step) == 2
                                             and all(isinstance(n, (int, float)) for n in step)
@@ -969,13 +971,23 @@ def blocked_until(db):
     return until if until > time.time() else 0
 
 
-def block_hours(config):
-    return float(config.get("hours_after_block", BLOCK_HOURS))
+def hours_text(hours):
+    return f"{hours:g} hour" + ("" if hours == 1 else "s")
+
+
+def block_hours(config, again=False):
+    """How long to wait after a block. "hours_after_block" is one number, or two like [1, 6]: try
+    again after 1 hour, and if it's still blocked, wait 6 hours each time after that."""
+    hours = config.get("hours_after_block", BLOCK_HOURS)
+    if isinstance(hours, list):
+        hours = hours[1] if again else hours[0]
+    return float(hours)
 
 
 def move_block(db, config):
     """If "hours_after_block" changed during a block, move the next try to match."""
-    hours, before = block_hours(config), float(get_info(db, "blocked_hours") or BLOCK_HOURS)
+    hours = block_hours(config, get_info(db, "block_again") == "yes")
+    before = float(get_info(db, "blocked_hours") or BLOCK_HOURS)
     if hours == before or not blocked_until(db):
         return
     set_info(db, "blocked_until", blocked_until(db) + (hours - before) * 3600)
@@ -994,16 +1006,23 @@ def note_block(db, links=False):
     """Stop all DMs and replies for a while. Trying again sooner can make a spam block longer."""
     if blocked_until(db):
         return
-    hours = block_hours(load_config())
+    again = get_info(db, "tell_when_back") == "yes"  # nothing has gone out since the last block
+    tried = float(get_info(db, "blocked_hours") or BLOCK_HOURS)
+    hours = block_hours(load_config(), again)
     set_info(db, "blocked_until", time.time() + hours * 3600)
     set_info(db, "blocked_hours", hours)
+    set_info(db, "block_again", "yes" if again else "no")
     reason = ("Meta isn't letting this account send links for now" if links else
               "Meta blocked this account for now, because it looked like spam")
     log(f"{reason}. Nothing will be sent for "
-        f"{hours:g} hours. {waiting(db)} people stay on the waiting list.")
+        f"{hours_text(hours)}. {waiting(db)} people stay on the waiting list.")
     set_info(db, "alert_block", 0)  # each block is news
-    alert(db, "block", f"**DMs are paused.** {reason}. "
-          f"autodm tries again in {hours:g} hours. {waiting(db)} people are waiting.")
+    if again:
+        alert(db, "block", f"**Still blocked.** The try after {hours_text(tried)} didn't work, so autodm "
+              f"waits {hours_text(hours)} this time. {waiting(db)} people are waiting.")
+    else:
+        alert(db, "block", f"**DMs are paused.** {reason}. "
+              f"autodm tries again in {hours_text(hours)}. {waiting(db)} people are waiting.")
     set_info(db, "tell_when_back", "yes")
 
 
@@ -1596,8 +1615,10 @@ def deliver(db, token, user_id, comment, post_id, message, greeting=""):
     if get_info(db, "tell_when_back") == "yes":
         set_info(db, "tell_when_back", "no")
         set_info(db, "alert_back", 0)
-        alert(db, "back", f"**DMs are working again.** {waiting(db)} people are still waiting, and "
-              f"autodm is sending up to {status_now(db)['limit']} an hour for now.")
+        tried = float(get_info(db, "blocked_hours") or BLOCK_HOURS)
+        alert(db, "back", f"**DMs are working again.** The try after {hours_text(tried)} worked. "
+              f"{waiting(db)} people are still waiting, and autodm is sending up to "
+              f"{status_now(db)['limit']} an hour for now.")
     note_dm_usage(db)
     links = len(re.findall(r"https?://", message))
     log(f"DM timing: {took:.1f} seconds, {links} link(s), {len(message)} characters, "
