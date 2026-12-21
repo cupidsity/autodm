@@ -643,8 +643,8 @@ def status_now(db):
         state = "quiet" if is_quiet(config) else "running"
         most = min(most, int(config.get("max_dms_per_hour", most)))
     except Stop:
-        state = "settings"
-    blocked, pace = blocked_until(db), slow_start(db)
+        state, config = "settings", {}
+    blocked, pace = blocked_until(db), slow_start(db, config)
     oldest = db.execute("SELECT MIN(created) FROM comments WHERE status IN ('pending','retry')").fetchone()[0]
     first = int(now // 3600) - 167  # the dashboard's chart covers 7 days
     counts = dict(db.execute("SELECT CAST(time / 3600 AS INTEGER), COUNT(*) FROM comments "
@@ -689,7 +689,7 @@ def caught_up_at(db, config):
             when = recent[len(recent) - most] + 3600
         recent.append(when)
         # the average random wait, plus the few seconds each DM takes
-        when += sum(gap_range(slow_start(db, when), config)) / 2 + 5
+        when += sum(gap_range(slow_start(db, config, when), config)) / 2 + 5
     return int(when)
 
 
@@ -791,6 +791,10 @@ def load_config():
         raise Stop('"seconds_between_dms" needs the shortest and longest wait, like [18, 22].')
     if not 1 <= block_hours(config) <= 168:
         raise Stop('"hours_after_block" must be from 1 to 168.')
+    if not 0 <= float(config.get("slow_hours_after_block", 48)) <= 720:
+        raise Stop('"slow_hours_after_block" must be from 0 to 720.')
+    if int(config.get("dms_per_hour_after_block", 10)) < 1:
+        raise Stop('"dms_per_hour_after_block" must be 1 or more.')
     config["rules"] = [rule for rule in rules if not rule.get("paused")]
     return config
 
@@ -1002,13 +1006,13 @@ def note_block(db, links=False):
     set_info(db, "tell_when_back", "yes")
 
 
-def slow_start(db, when=None):
-    """DMs per hour after a spam block: 20 on the first day, then half as many again each day."""
+def slow_start(db, config, when=None):
+    """DMs per hour after a spam block: "dms_per_hour_after_block" (10) until
+    "slow_hours_after_block" (48) hours after it ended, then your usual limit again."""
     ended = float(get_info(db, "blocked_until") or 0)
-    if not ended:
+    if not ended or (when or time.time()) - ended >= float(config.get("slow_hours_after_block", 48)) * 3600:
         return META_MAX
-    days = max(0, int(((when or time.time()) - ended) / DAY))
-    return min(META_MAX, int(20 * 1.5 ** min(days, 20)))
+    return int(config.get("dms_per_hour_after_block", 10))
 
 
 def is_quiet(config):
@@ -1030,7 +1034,7 @@ def in_quiet_hours(config, when):
 
 def seconds_between(db, config):
     """A random wait before the next DM, so they don't go out in a burst."""
-    return random.uniform(*gap_range(slow_start(db), config))
+    return random.uniform(*gap_range(slow_start(db, config), config))
 
 
 def gap_range(pace, config):
@@ -1059,7 +1063,7 @@ def allowed_per_hour(db, config):
 
 
 def most_per_hour(db, config, route, when):
-    most = min(int(config.get("max_dms_per_hour", SAFE_MAX)), slow_start(db, when), SAFE_MAX)
+    most = min(int(config.get("max_dms_per_hour", SAFE_MAX)), slow_start(db, config, when), SAFE_MAX)
     learned, learned_at = get_info(db, f"{route}_limit"), get_info(db, f"{route}_at")
     if not learned:
         return most
