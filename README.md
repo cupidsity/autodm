@@ -226,8 +226,9 @@ and 35 public replies in an hour. Its app and its Page were both new. If that ha
 
 - autodm stops sending for 12 hours (`hours_after_block` in `config.json`), then tries one DM. It does the same when Meta blocks links from
   your account (error 508) or restricts your Page. If it's still blocked, it waits that long again.
-- After that it sends up to 10 an hour for 48 hours, spread over the whole hour, then goes back to
-  `max_dms_per_hour`. Change these with `dms_per_hour_after_block` and `slow_hours_after_block`.
+- After that it sends up to 10 an hour for the first 24 hours and 50 an hour until 48 hours, spread
+  over each hour, then goes back to `max_dms_per_hour`. Change the steps with `slow_after_block`,
+  like `[[24, 10], [48, 50]]`.
 - Nobody is dropped from the waiting list unless Meta's 7 days run out.
 - Don't restart autodm to try sooner. It remembers the block, and more tries could make it longer.
 
