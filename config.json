@@ -41,7 +41,9 @@
   ],
   "recent_posts": 10,
   "check_every_seconds": 60,
-  "max_dms_per_hour": 10,
+  "max_dms_per_hour": 200,
+  "dms_per_hour_after_block": 10,
+  "slow_hours_after_block": 48,
   "seconds_between_dms": [
     18,
     22
