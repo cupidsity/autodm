@@ -791,10 +791,11 @@ def load_config():
         raise Stop('"seconds_between_dms" needs the shortest and longest wait, like [18, 22].')
     if not 1 <= block_hours(config) <= 168:
         raise Stop('"hours_after_block" must be from 1 to 168.')
-    if not 0 <= float(config.get("slow_hours_after_block", 48)) <= 720:
-        raise Stop('"slow_hours_after_block" must be from 0 to 720.')
-    if int(config.get("dms_per_hour_after_block", 10)) < 1:
-        raise Stop('"dms_per_hour_after_block" must be 1 or more.')
+    steps = config.get("slow_after_block", SLOW_AFTER_BLOCK)
+    if not (isinstance(steps, list) and all(isinstance(step, list) and len(step) == 2
+                                            and all(isinstance(n, (int, float)) for n in step)
+                                            and 0 < step[0] <= 720 and step[1] >= 1 for step in steps)):
+        raise Stop('"slow_after_block" needs [hours, DMs per hour] pairs, like [[24, 10], [48, 50]].')
     config["rules"] = [rule for rule in rules if not rule.get("paused")]
     return config
 
@@ -1006,13 +1007,20 @@ def note_block(db, links=False):
     set_info(db, "tell_when_back", "yes")
 
 
+SLOW_AFTER_BLOCK = [[24, 10], [48, 50]]
+
+
 def slow_start(db, config, when=None):
-    """DMs per hour after a spam block: "dms_per_hour_after_block" (10) until
-    "slow_hours_after_block" (48) hours after it ended, then your usual limit again."""
+    """DMs per hour after a spam block. "slow_after_block" is a list of [hours, DMs per hour]:
+    until 24 hours after the block ended send 10 an hour, until 48 send 50, then your usual limit."""
     ended = float(get_info(db, "blocked_until") or 0)
-    if not ended or (when or time.time()) - ended >= float(config.get("slow_hours_after_block", 48)) * 3600:
+    if not ended:
         return META_MAX
-    return int(config.get("dms_per_hour_after_block", 10))
+    hours = ((when or time.time()) - ended) / 3600
+    for until, per_hour in sorted(config.get("slow_after_block", SLOW_AFTER_BLOCK)):
+        if hours < until:
+            return int(per_hour)
+    return META_MAX
 
 
 def is_quiet(config):

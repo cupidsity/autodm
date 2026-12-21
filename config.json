@@ -42,12 +42,11 @@
   "recent_posts": 10,
   "check_every_seconds": 60,
   "max_dms_per_hour": 200,
-  "dms_per_hour_after_block": 10,
-  "slow_hours_after_block": 48,
+  "slow_after_block": [[24, 10], [48, 50]],
   "seconds_between_dms": [
     18,
     22
   ],
   "reply_to_one_in": 0,
-  "hours_after_block": 6
+  "hours_after_block": 1
 }
