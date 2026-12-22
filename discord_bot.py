@@ -87,14 +87,14 @@ class StatusBot(discord.Client):
 @app_commands.guild_only()
 @app_commands.default_permissions(administrator=True)
 async def status(interaction):
+    # the answer stays in the channel like a normal message. someone else only sees their own "no"
     if interaction.user.id not in interaction.client.owners:
-        text = "Only the owner of this bot can use this."
-    else:
-        try:
-            text = status_text(is_running())
-        except (sqlite3.Error, autodm.Stop, OSError) as e:
-            text = f"Couldn't read autodm's status: {e}"
-    await interaction.response.send_message(text[:1900], ephemeral=True)
+        return await interaction.response.send_message("Only the owner of this bot can use this.", ephemeral=True)
+    try:
+        text = status_text(is_running())
+    except (sqlite3.Error, autodm.Stop, OSError) as e:
+        text = f"Couldn't read autodm's status: {e}"
+    await interaction.response.send_message(text[:1900])
 
 
 def retest_text(accounts):
@@ -115,14 +115,14 @@ def retest_text(accounts):
 @app_commands.guild_only()
 @app_commands.default_permissions(administrator=True)
 async def retest(interaction, accounts: str):
+    # the answer stays in the channel like a normal message. someone else only sees their own "no"
     if interaction.user.id not in interaction.client.owners:
-        text = "Only the owner of this bot can use this."
-    else:
-        try:
-            text = retest_text(accounts)
-        except (sqlite3.Error, autodm.Stop, OSError) as e:
-            text = f"That didn't work: {e}"
-    await interaction.response.send_message(text[:1900], ephemeral=True)
+        return await interaction.response.send_message("Only the owner of this bot can use this.", ephemeral=True)
+    try:
+        text = retest_text(accounts)
+    except (sqlite3.Error, autodm.Stop, OSError) as e:
+        text = f"That didn't work: {e}"
+    await interaction.response.send_message(text[:1900])
 
 
 def setup():
