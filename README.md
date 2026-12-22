@@ -345,7 +345,8 @@ the dashboard shows a command to run once. If your server stops answering, it sa
 ### Check on it with /status
 
 Type `/status` in your Discord server to see how many DMs are waiting, when they should all be sent,
-how many went out, and whether autodm is running. Only you can use it, and only you see the answer.
+how many went out, and whether autodm is running. Only you can use it. The answer stays in the channel
+like a normal message, so keep that channel private.
 
 `/retest` lets your own test accounts get a DM again. Type their usernames, then leave a new comment.
 They go first in line for a day. Without Discord, run `python3 autodm.py retest "name, name"`.
