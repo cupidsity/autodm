@@ -416,7 +416,7 @@ and 35 public replies in an hour. Its app and its Page were both new. If that ha
   your account (error 508) or restricts your Page. If it's still blocked, it waits that long again.
 - After that it sends up to 10 an hour for the first 24 hours and 50 an hour until 48 hours, spread
   over each hour, then goes back to `max_dms_per_hour`. Change the steps with `slow_after_block`,
-  like `[[24, 10], [48, 50]]`.
+  like `[[24, 10], [48, 50]]`. Public replies stay off until then.
 - Nobody is dropped from the waiting list unless Meta's 7 days run out.
 - Don't restart autodm to try sooner. It remembers the block, and more tries could make it longer.
 
