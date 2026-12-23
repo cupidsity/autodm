@@ -2,6 +2,14 @@
   "rules": [
     {
       "keywords": [
+        "wrapped"
+      ],
+      "message": "wrapped extended: https://cupidbity.com/wrapped-extended",
+      "post": "https://www.instagram.com/reel/DhTEzVFxxbB/",
+      "name": "How Spotify Wrapped and Apple Music Replay work"
+    },
+    {
+      "keywords": [
         "FAANG",
         "link"
       ],
@@ -42,11 +50,23 @@
   "recent_posts": 10,
   "check_every_seconds": 60,
   "max_dms_per_hour": 200,
-  "slow_after_block": [[24, 10], [48, 50]],
+  "slow_after_block": [
+    [
+      24,
+      10
+    ],
+    [
+      48,
+      50
+    ]
+  ],
   "seconds_between_dms": [
     18,
     22
   ],
   "reply_to_one_in": 3,
-  "hours_after_block": [1, 6]
+  "hours_after_block": [
+    1,
+    6
+  ]
 }
