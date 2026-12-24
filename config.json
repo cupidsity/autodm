@@ -5,7 +5,7 @@
         "hello world",
         "helloworld"
       ],
-      "message": "hello world screen 💻\nparts: ESP32 dev board, 16x2 LCD (1602), breadboard + jumper wires, 220Ω resistor, 1k–2k resistor (or a 10k potentiometer)\nwiring:\nVSS, RW, K → GND\nV0 → GND through the 1k–2k resistor\nVDD → 5V\nA → 5V through the 220Ω resistor\nRS → GPIO 19, E → GPIO 23\nD4 → 18, D5 → 25, D6 → 26, D7 → 27\ncode: Arduino IDE, LiquidCrystal library, board \"ESP32 Dev Module\", upload speed 115200",
+      "message": "hello world screen: https://cupidbity.com/hello-world-screen",
       "post": "https://www.instagram.com/p/DhVzzEOxlUj/",
       "name": "hello world screen"
     },
