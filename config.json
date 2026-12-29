@@ -2,6 +2,14 @@
   "rules": [
     {
       "keywords": [
+        "GIT"
+      ],
+      "message": "commit wrapped: https://cupidbity.com/commit-wrapped",
+      "post": "https://www.instagram.com/reel/DhiiJJaRRN1/",
+      "name": "commit wrapped trial"
+    },
+    {
+      "keywords": [
         "GITHUB"
       ],
       "message": "commit wrapped: https://cupidbity.com/commit-wrapped",
