@@ -43,6 +43,11 @@ jobs:
         with:
           node-version-file: content/.node-version
 
+      # the copy runs cupid-content's tests, which need its packages
+      - name: Install cupid-content's packages
+        if: ${{ env.HAS_KEY == 'true' }}
+        run: npm ci --prefix content
+
       - name: Copy
         if: ${{ env.HAS_KEY == 'true' }}
         run: node content/scripts/autodm.mjs autodm --commit
