@@ -2,6 +2,13 @@
   "rules": [
     {
       "keywords": [
+        "BDAY"
+      ],
+      "message": "birthday card: https://cupidbity.com/happy-birthday",
+      "name": "Happy birthday card: an ESP32 card with its own screen and song"
+    },
+    {
+      "keywords": [
         "GIT"
       ],
       "message": "commit wrapped: https://cupidbity.com/commit-wrapped",
