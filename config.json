@@ -2,6 +2,14 @@
   "rules": [
     {
       "keywords": [
+        "RASPBERRY"
+      ],
+      "message": "raspberry pi photobooth: https://cupidbity.com/pi-photobooth",
+      "post": "https://www.instagram.com/p/DX1vl5JRb-j/",
+      "name": "Raspberry Pi photobooth that prints on a receipt"
+    },
+    {
+      "keywords": [
         "LILY"
       ],
       "message": "spider lily: https://cupidbity.com/spider-lily",
