@@ -2,6 +2,14 @@
   "rules": [
     {
       "keywords": [
+        "MUSIC"
+      ],
+      "message": "cupid player: https://cupidbity.com/cupid-player",
+      "post": "https://www.instagram.com/p/DYVZBGXxCSi/",
+      "name": "Cupid player: a pixel art music player for my desktop"
+    },
+    {
+      "keywords": [
         "RASPBERRY"
       ],
       "message": "raspberry pi photobooth: https://cupidbity.com/pi-photobooth",
