@@ -793,6 +793,12 @@ def load_config():
     waits = wait if isinstance(wait, list) else [wait]
     if not (1 <= len(waits) <= 2 and all(isinstance(hours, (int, float)) and 1 <= hours <= 168 for hours in waits)):
         raise Stop('"hours_after_block" must be from 1 to 168 hours, or two like [1, 6].')
+    button = config.get("link_button", "")
+    if not isinstance(button, str) or len(button) > 20:
+        raise Stop('"link_button" is the words on the button, 20 letters at most, like "open the link"')
+    for n, rule in enumerate(rules, 1):
+        if not isinstance(rule.get("link_button", ""), str) or len(rule.get("link_button", "")) > 20:
+            raise Stop(f'Rule {n}\'s "link_button" is the words on its button, 20 letters at most.')
     steps = config.get("slow_after_block", SLOW_AFTER_BLOCK)
     if not (isinstance(steps, list) and all(isinstance(step, list) and len(step) == 2
                                             and all(isinstance(n, (int, float)) for n in step)
@@ -1519,10 +1525,73 @@ def page_off(reason):
     page_cache.update(page=None, time=time.time())
 
 
+LINK = re.compile(r"(?:https?://)?(?:[\w-]+\.)+[a-z]{2,}(?:/[^\s]*)?", re.IGNORECASE)
+
+
+def button_words(config, keyword):
+    """A rule's own "link_button" wins over the one for every rule, so it can be tried on one post first."""
+    for rule in config.get("rules", []):
+        if any(str(word).lower() == (keyword or "").lower() for word in rule.get("keywords", [])):
+            if "link_button" in rule:
+                return rule["link_button"].strip()
+            break
+    return config.get("link_button", "").strip()
+
+
+def with_button(words, message):
+    """The DM as a message with a button that opens its link, or None to send plain text.
+    The link comes out of the text, since the button opens it."""
+    if not words:
+        return None
+    links = [found for found in LINK.finditer(message) if "/" in found.group() or "://" in found.group()]
+    if len(links) != 1:  # with no link, or several, it can't pick one for the button
+        return None
+    link = links[0].group().rstrip(".,!?)")
+    url = link if "://" in link else "https://" + link
+    text = message.replace(link, "").strip()
+    text = re.sub(r"[ \t]*:?[ \t]*$", "", text, flags=re.MULTILINE).strip() or words
+    if not url.startswith("https://") or len(text) > 640:  # buttons only open https, and the text has a limit
+        return None
+    return {"attachment": {"type": "template", "payload": {
+        "template_type": "button", "text": text,
+        "buttons": [{"type": "web_url", "url": url, "title": words}]}}}
+
+
+def send_button(db, token, user_id, comment, message):
+    """Try once, the same way the text would go. Returns False if Instagram won't take the
+    button, so the caller sends plain text instead."""
+    page = find_page(db, token, user_id)
+    body = {"recipient": {"comment_id": comment["id"]}, "message": message}
+    try:
+        if page:
+            call("POST", f"{page['id']}/messages", page["token"], body=body)
+        else:
+            call("POST", f"{user_id}/messages", token, body=body)
+        return True
+    except ApiError as e:
+        # these would happen to plain text too, so they're handled the usual way
+        if e.rate_limited or e.blocked or e.about_person or e.temporary or e.code is None:
+            raise
+        reason = str(e).splitlines()[0]
+        log(f"Instagram wouldn't send the link button, so this DM goes as plain text: {reason}")
+        set_info(db, "no_link_button", time.time())
+        alert(db, "link_button", "**Instagram won't send link buttons in comment replies.** "
+                                 f"DMs are going out as plain text instead. ({reason})")
+        return False
+
+
 def send_dm(db, token, user_id, comment, message):
     """Send through the Page if there is one. If Meta won't allow that, use the direct way."""
     name = f"@{username_of(comment)}" if username_of(comment) else "there"
     message = fill_in(message, name, comment.get("keyword") or "your comment")
+    try:
+        config = load_config()
+    except Stop:
+        config = {}
+    refused = time.time() - float(get_info(db, "no_link_button") or 0) < 7 * 86400  # try again after a week
+    button = None if refused else with_button(button_words(config, comment.get("keyword")), message)
+    if button and send_button(db, token, user_id, comment, button):
+        return
     body = {"recipient": {"comment_id": comment["id"]}, "message": {"text": message}}
     page, began = find_page(db, token, user_id), time.time()
     if page:

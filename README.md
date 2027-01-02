@@ -150,6 +150,10 @@ Edit `config.json` and replace the example with your own:
 - **`quiet_hours`** with **`time_zone`** sends nothing during those hours, like `[1, 6]` and
   `"America/New_York"` for 1 to 6 AM. Everyone waits until after.
 - Keywords ignore capitals and only match whole words: "LINK pls" works, "linked" doesn't.
+- **`link_button`** puts the DM's link on a button instead of in the text, like `"open the link"`
+  (20 letters at most). Put it in one rule to try it on one post, or next to `rules` for every post.
+  The DM needs exactly one link that starts with https. If Instagram won't send the button, autodm
+  sends plain text instead, tells you on Discord, and tries the button again a week later.
 
 ## Part 4: Test it
 
