@@ -69,7 +69,7 @@ Instagram doesn't let apps change a comment's words, so there's no edit.
 - **Adding a post or a keyword** also answers people who already commented it in the last 7 days,
   as long as it was after setup. So does turning a paused post back on.
 - **Drafts** stay in the browser you made them in. They aren't live and aren't on GitHub.
-- **Public replies** are posted under a comment 5 to 30 minutes after that person's DM is sent. Change
+- **Public replies** are posted under a comment 1 to 6 minutes after that person's DM is sent. Change
   the list in your dashboard under **Settings**, or edit `public_replies` in `config.json`.
   Remove them all to only send DMs.
 - **Greetings** (`dm_greetings` in `config.json`) are a list of first lines. Each DM starts with the next one, then your message.

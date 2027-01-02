@@ -1704,8 +1704,8 @@ def reply_later(db, config, token, comment, now=False):
     # no public replies while it's still sending slowly after a spam block
     if slow_start(db, config) < META_MAX:
         return
-    # at least this long, and at most 6 times as long: 5 to 30 minutes
-    wait = 0 if now else float(config.get("seconds_before_reply", 300)) * random.uniform(1, 6)
+    # at least this long, and at most 6 times as long: 1 to 6 minutes
+    wait = 0 if now else float(config.get("seconds_before_reply", 60)) * random.uniform(1, 6)
     if wait <= 0:
         return reply_publicly(db, config, token, comment)
     with db:
