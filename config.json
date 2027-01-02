@@ -2,6 +2,14 @@
   "rules": [
     {
       "keywords": [
+        "LILY"
+      ],
+      "message": "spider lily: https://cupidbity.com/spider-lily",
+      "post": "https://www.instagram.com/p/DbD221EJvK-/",
+      "name": "Interactive spider lily that blooms with your hands"
+    },
+    {
+      "keywords": [
         "STAR"
       ],
       "message": "seashell cyberdeck: https://cupidbity.com/seashell-cyberdeck",
