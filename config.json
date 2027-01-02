@@ -2,6 +2,14 @@
   "rules": [
     {
       "keywords": [
+        "STAR"
+      ],
+      "message": "seashell cyberdeck: https://cupidbity.com/seashell-cyberdeck",
+      "post": "https://www.instagram.com/p/DasrmO-pDG7/",
+      "name": "Seashell cyberdeck: a Raspberry Pi in a seashell that runs Stardew Valley"
+    },
+    {
+      "keywords": [
         "TIMER"
       ],
       "message": "pomodoro timer: https://cupidbity.com/pomodoro",
