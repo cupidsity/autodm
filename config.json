@@ -2,6 +2,14 @@
   "rules": [
     {
       "keywords": [
+        "test123"
+      ],
+      "message": "this is a test",
+      "post": "https://www.instagram.com/p/DhT6-mjEWk6/",
+      "name": "test"
+    },
+    {
+      "keywords": [
         "MUSIC"
       ],
       "message": "cupid player: https://cupidbity.com/cupid-player",
@@ -70,7 +78,6 @@
         "helloworld"
       ],
       "message": "guide: https://cupidbity.com/hello-world-screen",
-      "link_button": "open the guide 💌",
       "post": "https://www.instagram.com/p/DhVzzEOxlUj/",
       "name": "hello world screen"
     },
