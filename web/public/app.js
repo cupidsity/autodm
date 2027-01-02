@@ -17,6 +17,7 @@ const VIEWS = {
   paused: ["Paused", "Nothing is paused."],
   draft: ["Drafts", "No drafts in this browser."],
   settings: ["Settings", ""],
+  comments: ["Comments", ""],
   setup: ["Set up", ""],
 };
 
@@ -109,7 +110,7 @@ function loading(on) {
   $("#shell").classList.toggle("plain", !home);
   $("#shell").classList.toggle("setting-up", lastPage === "setup");
   $("#view-title").textContent = home ? hello() : "Let's set up autodm";
-  for (const part of ["nav", ".tools [data-view=settings]", "#overview", "#posts-title", "#add"]) $(part).hidden = !home;
+  for (const part of ["nav", ".tools [data-view=settings]", ".tools [data-view=comments]", "#overview", "#posts-title", "#add"]) $(part).hidden = !home;
 }
 
 async function load(loggedIn) {
@@ -313,7 +314,7 @@ function card(rule, index, draftId) {
   return item;
 }
 
-const OTHER_PAGES = ["settings", "setup"];
+const OTHER_PAGES = ["settings", "setup", "comments"];
 
 function empty() {
   const items = [...$("#posts").children];
@@ -349,11 +350,13 @@ for (const item of [$("nav"), ...$("nav").children]) pillWatcher.observe(item);
 function showView(name) {
   if (locked()) name = "setup";
   view = name;
-  $("nav").hidden = $(".tools [data-view=settings]").hidden = locked();
+  $("nav").hidden = $(".tools [data-view=settings]").hidden = $(".tools [data-view=comments]").hidden = locked();
   $("#view-title").textContent = locked() ? "Let's set up autodm" : name === "all" ? hello() : VIEWS[name][0];
   $("#setup").hidden = name !== "setup";
   $("#settings").hidden = name !== "settings";
   $("#themes").hidden = $("#redo").hidden = name !== "settings";
+  $("#comments").hidden = name !== "comments";
+  if (name === "comments") openComments();
   $("#posts").hidden = OTHER_PAGES.includes(name);
   showOverview();
   $("#add").hidden = !setup.hasToken || OTHER_PAGES.includes(name);
@@ -809,3 +812,120 @@ $("#logout").addEventListener("click", async () => {
 });
 
 load(Boolean(lastPage));
+
+
+// the Comments tab. everything goes through this site's server, which keeps the instagram token
+let commentPosts = [];
+let commentsLoaded = false;
+
+const commentTime = (stamp) => new Date(stamp).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const postLabel = (post) => {
+  const caption = (post.caption || "").split("\n")[0].trim();
+  const words = caption.length > 60 ? `${caption.slice(0, 57)}…` : caption || "No caption";
+  return `${words} (${commentTime(post.timestamp)})`;
+};
+
+function commentsError(text) {
+  $("#comments-error").textContent = text || "";
+}
+
+async function openComments() {
+  if (commentsLoaded) return;
+  commentsError("");
+  try {
+    const found = await api("comments");
+    commentPosts = found.posts;
+    commentsLoaded = true;
+    $("#comments-account").textContent = `Signed in to Instagram as @${found.account.username}. Add, hide or delete comments on your recent posts, and the change shows up in Instagram right away.`;
+    const picker = $("#comment-post");
+    picker.replaceChildren(new Option("Pick a post", ""), ...commentPosts.map((post) => new Option(postLabel(post), post.id)));
+  } catch (error) {
+    $("#comment-post").replaceChildren(new Option("Couldn't load your posts", ""));
+    commentsError(error.message);
+  }
+}
+
+async function loadComments() {
+  const postId = $("#comment-post").value;
+  const post = commentPosts.find((item) => item.id === postId);
+  $("#comment-add").hidden = !post;
+  $("#comment-list").replaceChildren();
+  $("#no-comments").hidden = true;
+  commentsError("");
+  $("#comment-post-detail").replaceChildren();
+  if (!post) return;
+  const link = Object.assign(document.createElement("a"), { href: post.permalink, target: "_blank", rel: "noopener", textContent: "Open this post in Instagram" });
+  $("#comment-post-detail").append(`${post.comments_count} comments · `, link);
+  try {
+    const { comments } = await api(`comments?post=${encodeURIComponent(postId)}`);
+    $("#comment-list").replaceChildren(...comments.map((comment) => commentItem(comment, false)));
+    $("#no-comments").hidden = comments.length > 0;
+  } catch (error) {
+    commentsError(error.message);
+  }
+}
+
+async function changeComment(button, data) {
+  button.disabled = true;
+  commentsError("");
+  try {
+    const { message } = await api("comments", "POST", { post: $("#comment-post").value, ...data });
+    toast(message);
+    await loadComments();
+  } catch (error) {
+    commentsError(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function commentItem(comment, isReply) {
+  const item = $("#comment-template").content.firstElementChild.cloneNode(true);
+  $(".who", item).textContent = `@${comment.username || "someone"}`;
+  $(".when", item).textContent = commentTime(comment.timestamp);
+  $(".comment-text", item).textContent = comment.text || "";
+  $(".hidden-tag", item).hidden = !comment.hidden;
+  item.classList.toggle("is-hidden", Boolean(comment.hidden));
+  const hide = $(".hide", item);
+  hide.textContent = comment.hidden ? "Unhide" : "Hide";
+  hide.addEventListener("click", () => changeComment(hide, { action: comment.hidden ? "unhide" : "hide", comment: comment.id }));
+  // instagram only lets you reply to a comment that isn't a reply and isn't hidden
+  const reply = $(".reply-open", item);
+  reply.hidden = isReply || comment.hidden;
+  const form = $(".reply-form", item);
+  reply.addEventListener("click", () => {
+    form.hidden = false;
+    $("textarea", form).focus();
+  });
+  $(".cancel", form).addEventListener("click", () => (form.hidden = true));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    changeComment($(".primary", form), { action: "reply", comment: comment.id, text: $("textarea", form).value });
+  });
+  // a second tap deletes, so one slip can't remove a comment
+  const remove = $(".delete", item);
+  remove.addEventListener("click", () => {
+    if (!remove.classList.contains("sure")) {
+      remove.classList.add("sure");
+      remove.textContent = "Tap again to delete";
+      setTimeout(() => {
+        remove.classList.remove("sure");
+        remove.textContent = "Delete";
+      }, 4000);
+      return;
+    }
+    changeComment(remove, { action: "delete", comment: comment.id });
+  });
+  const replies = comment.replies?.data || [];
+  $(".replies", item).replaceChildren(...replies.map((answer) => commentItem(answer, true)));
+  return item;
+}
+
+$("#comment-post").addEventListener("change", loadComments);
+$("#comment-add").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("#comment-add .primary");
+  await changeComment(button, { action: "add", text: $("#comment-text").value });
+  if (!$("#comments-error").textContent) $("#comment-text").value = "";
+});
+

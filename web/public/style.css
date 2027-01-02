@@ -334,7 +334,7 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.005em; }
 .fields { display: grid; gap: 16px; align-content: start; min-width: 0; }
 label { display: block; font-weight: 500; }
 small { margin-left: 4px; color: var(--soft-ink); font-size: 14px; font-weight: 400; }
-input, textarea {
+input, textarea, select {
   display: block;
   width: 100%;
   margin-top: 6px;
@@ -365,7 +365,27 @@ textarea { resize: vertical; }
 .error:empty { display: none; }
 #problem { max-width: 1080px; margin: 16px auto 0; }
 
-#settings, #themes, #redo { max-width: 760px; margin: 18px auto 0; padding: 26px; }
+#settings, #themes, #redo, #comments { max-width: 760px; margin: 18px auto 0; padding: 26px; }
+#comments > .soft { margin-top: 0; }
+#comments label { display: block; margin-top: 18px; }
+#comments select { width: 100%; margin-top: 6px; }
+#comment-post-detail { margin-top: 8px; }
+#comment-add .actions { margin-top: 10px; }
+#comments-error { margin-top: 12px; }
+#comments-error:empty { display: none; }
+#comment-list, .replies { display: grid; gap: 10px; margin: 18px 0 0; padding: 0; list-style: none; }
+.replies { margin-top: 10px; padding-left: 18px; border-left: 2px solid var(--line); }
+.replies:empty { display: none; }
+.comment-item { padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.replies .comment-item { background: none; }
+.comment-item.is-hidden > .comment-text { color: var(--soft-ink); }
+.comment-head { margin: 0; }
+.comment-text { margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tag { padding: 2px 8px; border-radius: 10px; background: var(--comment); font-size: 12px; }
+.comment-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.comment-actions .delete { margin-left: 0; }
+.reply-form { margin-top: 10px; }
+.reply-form .actions { margin-top: 8px; }
 #themes { min-width: 0; }
 #themes legend { float: left; width: 100%; padding: 0; font-size: 17px; font-weight: 600; }
 #themes .soft { clear: both; padding-top: 6px; }
@@ -558,8 +578,8 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--comment); font: 1
   .actions .primary { flex: 1 1 auto; }
   .actions .delete { margin-left: 0; }
 
-  #settings, #themes, #redo, #setup .sheet { padding: 18px; }
-  #themes, #settings, #redo { margin-top: 14px; }
+  #settings, #themes, #redo, #comments, #setup .sheet { padding: 18px; }
+  #themes, #settings, #redo, #comments { margin-top: 14px; }
   #swatches { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; }
   #swatches label { gap: 6px; font-size: 13px; line-height: 1.25; }
   .swatch { height: 58px; padding: 10px; border-radius: 16px; }

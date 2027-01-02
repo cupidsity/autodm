@@ -263,7 +263,7 @@ days. Deleting the server stops its charges.
 
 The `web` folder is a small dashboard with a password login. You can add, edit, pause and
 delete posts from your phone or computer. It saves to `config.json` in your GitHub repo,
-and your server picks that up. It never sees your Instagram token.
+and your server picks that up. It only gets your Instagram token if you turn on the Comments tab.
 
 1. **Make a GitHub token for it.** On GitHub, go to **Settings > Developer settings >
    Personal access tokens > Fine-grained tokens** and click **Generate new token**.
@@ -279,6 +279,7 @@ and your server picks that up. It never sees your Instagram token.
 | `DASHBOARD_PASSWORD` | A password you don't use anywhere else, 12 characters or more |
 | `GITHUB_TOKEN` | The token from step 1 |
 | `GITHUB_REPO` | `YOUR-USERNAME/autodm` |
+| `INSTAGRAM_TOKEN` | Optional, for the Comments tab: the same system user token as `token.txt` |
 
 4. Click **Deploy**, open the site and log in.
 
@@ -299,6 +300,10 @@ everyone out.
   still get their DM. So does turning a paused post back on.
 - After using the dashboard, run `git pull` on your computer before editing files there.
 - If your repo is public, your posts, keywords and DM text are public too.
+- **Comments** (the speech bubble at the top) lists your 25 latest posts and their comments. You
+  can add a comment, reply, hide or unhide one, or delete one, and it changes in Instagram right
+  away. Instagram doesn't let apps change a comment's words, so there's no edit. The token stays
+  on Vercel and never reaches the browser.
 - Not ready to publish? **Save draft** keeps a post in that browser only. It isn't live, isn't
   on GitHub, and won't show up on your other devices.
 
