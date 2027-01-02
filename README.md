@@ -55,6 +55,10 @@ minute, and picks up changes from your dashboard within a few.
 
 - **A post with no link** covers all your recent posts.
 - **Keywords** ignore capitals and only match whole words: "LINK pls" works, "linked" doesn't.
+- **`link_button`** puts the DM's link on a button instead of in the text, like `"open the link"`
+  (20 letters at most). Put it in one rule to try it on one post, or next to `rules` for every post.
+  The DM needs exactly one link that starts with https. If Instagram won't send the button, autodm
+  sends plain text instead, tells you on Discord, and tries the button again a week later.
 - **Each person gets one DM per post,** even if they comment again.
 - **Adding a post or a keyword** also answers people who already commented it in the last 7 days,
   as long as it was after setup. So does turning a paused post back on.
