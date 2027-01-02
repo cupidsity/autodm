@@ -40,6 +40,12 @@ It checks your work as you go, so you'll know right away if something is off.
 That's it. autodm keeps running with your computer off. It checks for comments about every
 minute, and picks up changes from your dashboard within a few.
 
+**Comments tab (optional):** the speech bubble at the top of the dashboard lists your 25 latest
+posts and their comments. You can add a comment, reply, hide or unhide one, or delete one, and it
+changes in Instagram right away. To turn it on, add `INSTAGRAM_TOKEN` in Vercel (the same token as
+your server's `token.txt`) and redeploy. The token stays on Vercel and never reaches the browser.
+Instagram doesn't let apps change a comment's words, so there's no edit.
+
 ## Good to know before you start
 
 - **Just published your Meta app or made a token?** DMs may fail for 30 to 60 minutes. autodm
