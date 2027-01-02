@@ -22,6 +22,7 @@
       <button type="button" data-view="draft">Drafts<span id="stat-drafts" class="count-badge">0</span></button>
     </nav>
     <div class="tools">
+      <button type="button" data-view="comments" aria-label="Comments" title="Comments"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12h-9l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/></svg></button>
       <button type="button" data-view="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3 1a7.6 7.6 0 0 0-2.6-1.5L14.200 2.500h-4l-.4 2.600a7.600 7.600 0 0 0-2.600 1.500l-2.300-1-2 3.400 2 1.500a7.600 7.600 0 0 0 0 3l-2 1.500 2 3.400 2.300-1a7.600 7.600 0 0 0 2.600 1.500l.4 2.600h4l.4-2.600a7.600 7.600 0 0 0 2.600-1.500l2.300 1 2-3.400z"/></svg></button>
       <button id="logout" type="button" aria-label="Log out" title="Log out" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg></button>
     </div>
@@ -98,6 +99,21 @@
           <button class="cancel" type="button">Cancel</button>
         </div>
       </form>
+
+      <section id="comments" class="sheet" hidden aria-labelledby="view-title">
+        <p class="soft" id="comments-account">Add, hide or delete comments on your recent posts. Changes show up in Instagram right away.</p>
+        <label for="comment-post">Post</label>
+        <select id="comment-post"><option value="">Loading your posts…</option></select>
+        <p class="soft" id="comment-post-detail"></p>
+        <form id="comment-add" novalidate hidden>
+          <label for="comment-text">Add a comment</label>
+          <textarea id="comment-text" rows="2" maxlength="2200" placeholder="Write a comment as yourself"></textarea>
+          <div class="actions"><button class="primary" type="submit">Post comment</button></div>
+        </form>
+        <p class="error" id="comments-error" role="alert"></p>
+        <ul id="comment-list"></ul>
+        <p class="soft" id="no-comments" hidden>No comments on this post yet.</p>
+      </section>
 
       <section id="redo" class="sheet" hidden>
         <h2>Setup</h2>
@@ -217,6 +233,23 @@
   </div>
 
   <p id="toast" role="status"></p>
+
+  <template id="comment-template">
+    <li class="comment-item">
+      <p class="comment-head"><b class="who"></b> <span class="when soft"></span> <span class="tag hidden-tag" hidden>Hidden</span></p>
+      <p class="comment-text"></p>
+      <div class="comment-actions">
+        <button class="reply-open" type="button">Reply</button>
+        <button class="hide" type="button">Hide</button>
+        <button class="delete" type="button">Delete</button>
+      </div>
+      <form class="reply-form" novalidate hidden>
+        <textarea rows="2" maxlength="2200" aria-label="Your reply" placeholder="Write a reply"></textarea>
+        <div class="actions"><button class="primary" type="submit">Post reply</button><button class="cancel" type="button">Cancel</button></div>
+      </form>
+      <ul class="replies"></ul>
+    </li>
+  </template>
 
   <template id="post-template">
     <li class="post">
